@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.HangVidURinger" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/brand_primary</item>
+    </style>
+
+    <style name="Theme.HangVidURinger.IncomingCall" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/call_screen_bg</item>
+        <item name="colorPrimary">@color/brand_primary</item>
+    </style>
+</resources>

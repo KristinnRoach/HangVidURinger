@@ -1,0 +1,25 @@
+# Gradle
+.gradle/
+build/
+*/build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Local environment & secrets
+local.properties
+app/google-services.json
+*.jks
+*.keystore
+!debug.keystore
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.DS_Store
+captures/
+.cxx/
+.externalNativeBuild/
+
+# Android Studio / logs
+*.hprof
+*.log
