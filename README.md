@@ -11,6 +11,9 @@ Web Push cannot reliably loop a native phone ringtone on Android. This app uses 
 - **Background token sync & disconnect:** Discovers confirmed status + `accountLabel` on reopen (`onResume`) and keeps FCM tokens synced on `onNewToken` using `Authorization: Device <deviceId>.<deviceSecret>`, automatically resets if revoked (`401`), and unregisters on Disconnect.
 - **Native ringing & lock-screen call UI:** `phoneCall` foreground service, `NotificationCompat.CallStyle.forIncomingCall` notification with full-screen intent, looping `TYPE_RINGTONE` audio + vibration, 40-second safety timeout, and full-screen Answer/Decline controls (`IncomingCallActivity`).
 - **Missed call handling:** Immediately stops active ringing on `missed_call` FCM and shows a missed-call notification linking back to the HangVidU conversation.
+- **Stops when handled elsewhere:** Stops ringing on `call_answered` / `call_declined` FCM (answered or declined on another device) or when call audio starts.
+- **Decline:** Declining on the phone calls `declineNativeCall`, so the caller stops ringing too.
+- **Single call alert:** Links into HangVidU carry `ringer=1`, so HangVidU on this phone skips its own call dialog, ringtone and Web Push.
 
 ## Developer Setup
 
