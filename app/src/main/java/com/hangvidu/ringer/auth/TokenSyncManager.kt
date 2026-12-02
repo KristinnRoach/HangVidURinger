@@ -127,6 +127,9 @@ object TokenSyncManager {
                 else -> result
             }
         } catch (e: CancellationException) {
+            if (_state.value.status == SyncStatus.STARTING_PAIRING) {
+                loadPersistedState(context)
+            }
             throw e
         } catch (e: Exception) {
             val message = e.message ?: "Could not start connecting to HangVidU."
@@ -163,9 +166,10 @@ object TokenSyncManager {
         val deviceId = stored.deviceId!!
         val deviceSecret = stored.deviceSecret!!
         val wasConnected = stored.isConnected
+        val busyStatus = if (wasConnected) SyncStatus.SYNCING else SyncStatus.CHECKING_PAIRING
 
         _state.value = _state.value.copy(
-            status = if (wasConnected) SyncStatus.SYNCING else SyncStatus.CHECKING_PAIRING,
+            status = busyStatus,
             isConnected = wasConnected,
             errorMessage = null,
         )
@@ -252,6 +256,9 @@ object TokenSyncManager {
                 else -> result
             }
         } catch (e: CancellationException) {
+            if (_state.value.status == busyStatus) {
+                loadPersistedState(context)
+            }
             throw e
         } catch (e: Exception) {
             val message = e.message ?: "Could not refresh connection."
