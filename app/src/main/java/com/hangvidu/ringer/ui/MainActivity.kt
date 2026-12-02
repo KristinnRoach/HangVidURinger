@@ -23,6 +23,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.hangvidu.ringer.R
 import com.hangvidu.ringer.auth.FirebaseConfig
 import com.hangvidu.ringer.auth.SyncStatus
@@ -36,17 +37,20 @@ import com.hangvidu.ringer.model.PushMessageType
 import com.hangvidu.ringer.net.HangViduUrlBuilder
 import com.hangvidu.ringer.net.PushTokenApiResult
 import kotlinx.coroutines.launch
-import java.text.DateFormat
-import java.util.Date
 
 class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private var delayedTestTimer: CountDownTimer? = null
+    private var batteryStepSkipped = false
+    private var hasRequestedNotificationOnce = false
+    private var plannedSteps: List<OnboardingStep> = emptyList()
+    private var currentStep: OnboardingStep = OnboardingStep.CONNECT
+    private var transientFeedback: Pair<String, Boolean>? = null
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) {
-        refreshPermissionsChecklist()
+        renderScreen()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -62,16 +66,16 @@ class MainActivity : AppCompatActivity() {
             insets
         }
 
+        plannedSteps = OnboardingStepResolver.buildPlannedSteps(readPermissionSnapshot())
+
         setupListeners()
         observeState()
-        refreshFirebaseBanner()
-        refreshPermissionsChecklist()
+        renderScreen()
     }
 
     override fun onResume() {
         super.onResume()
-        refreshFirebaseBanner()
-        refreshPermissionsChecklist()
+        renderScreen()
 
         // Discover connected status (promoting pending -> connected) or refresh token on reopen.
         val status = TokenSyncManager.state.value.status
@@ -96,30 +100,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
-        binding.connectButton.setOnClickListener { startOneWayPairing() }
-        binding.resyncTokenButton.setOnClickListener {
-            showPairingFeedback(null)
+        binding.primaryActionButton.setOnClickListener { handlePrimaryAction() }
+        binding.secondaryActionButton.setOnClickListener { handleSecondaryAction() }
+
+        binding.footerTestRingButton.setOnClickListener { showTestRingtoneOptions() }
+        binding.footerRefreshButton.setOnClickListener {
+            transientFeedback = null
             lifecycleScope.launch {
                 TokenSyncManager.syncCurrentToken(applicationContext)
             }
         }
-        binding.disconnectButton.setOnClickListener { disconnectPhone() }
-
-        binding.notificationPermButton.setOnClickListener { requestOrOpenNotificationSettings() }
-        binding.fullScreenPermButton.setOnClickListener { openFullScreenIntentSettings() }
-        binding.batteryPermButton.setOnClickListener { requestBatteryOptimizationExemption() }
-
-        binding.testRingNowButton.setOnClickListener {
-            cancelDelayedTest()
-            triggerLocalTestCall(launchActivityNow = true)
-        }
-        binding.testRingDelayedButton.setOnClickListener {
-            if (delayedTestTimer != null) {
-                cancelDelayedTest()
-            } else {
-                startDelayedTestCountdown()
-            }
-        }
+        binding.footerDisconnectButton.setOnClickListener { confirmDisconnect() }
         binding.stopRingButton.setOnClickListener {
             cancelDelayedTest()
             IncomingCallService.stopRinging(applicationContext)
@@ -130,8 +121,8 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
-                    TokenSyncManager.state.collect { syncState ->
-                        renderConnectionState(syncState)
+                    TokenSyncManager.state.collect {
+                        renderScreen()
                     }
                 }
                 launch {
@@ -144,105 +135,218 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun refreshFirebaseBanner() {
+    private fun renderScreen() {
         val firebaseReady = FirebaseConfig.isConfigured(this)
         binding.firebaseMissingCard.visibility = if (firebaseReady) View.GONE else View.VISIBLE
-        if (!firebaseReady) {
-            binding.connectButton.isEnabled = false
+
+        val syncState = TokenSyncManager.state.value
+        val perms = readPermissionSnapshot()
+        val isBusy = syncState.status == SyncStatus.STARTING_PAIRING ||
+            syncState.status == SyncStatus.CHECKING_PAIRING ||
+            syncState.status == SyncStatus.SYNCING
+
+        if (!syncState.isConnected && plannedSteps.isEmpty()) {
+            plannedSteps = OnboardingStepResolver.buildPlannedSteps(perms)
+        }
+
+        currentStep = OnboardingStepResolver.resolveCurrentStep(
+            isConnected = syncState.isConnected,
+            permissions = perms,
+        )
+
+        val stepProgress = OnboardingStepResolver.stepNumber(currentStep, plannedSteps)
+        if (stepProgress != null) {
+            binding.stepIndicatorText.visibility = View.VISIBLE
+            binding.stepIndicatorText.text = "Step ${stepProgress.first} of ${stepProgress.second}"
         } else {
-            val status = TokenSyncManager.state.value.status
-            val busy = status == SyncStatus.STARTING_PAIRING ||
-                status == SyncStatus.CHECKING_PAIRING ||
-                status == SyncStatus.SYNCING
-            binding.connectButton.isEnabled = !busy
+            binding.stepIndicatorText.visibility = View.GONE
+        }
+
+        when (currentStep) {
+            OnboardingStep.NOTIFICATIONS -> {
+                setBadge(R.drawable.ic_notifications, R.color.brand_primary)
+                binding.stepTitleText.text = "Allow call alerts"
+                binding.stepBodyText.text =
+                    "Allow notifications so this phone can alert you when someone calls on HangVidU."
+                binding.primaryActionButton.text = "Allow"
+                binding.primaryActionButton.isEnabled = true
+                binding.secondaryActionButton.visibility = View.GONE
+                showFeedback(null)
+            }
+
+            OnboardingStep.FULL_SCREEN_INTENT -> {
+                setBadge(R.drawable.ic_call, R.color.brand_primary)
+                binding.stepTitleText.text = "Ring on lock screen"
+                binding.stepBodyText.text =
+                    "Turn on full-screen alerts on the next screen so incoming calls wake up your phone, then come back here."
+                binding.primaryActionButton.text = "Turn On"
+                binding.primaryActionButton.isEnabled = true
+                binding.secondaryActionButton.visibility = View.GONE
+                showFeedback(null)
+            }
+
+            OnboardingStep.BATTERY_OPTIMIZATION -> {
+                setBadge(R.drawable.ic_battery_bolt, R.color.brand_primary)
+                binding.stepTitleText.text = "Keep calls ringing on time"
+                binding.stepBodyText.text =
+                    "On the next popup, tap Allow when Android asks to \"Stop optimizing battery usage\". This uses almost no battery and prevents missed calls."
+                binding.primaryActionButton.text = "Continue"
+                binding.primaryActionButton.isEnabled = true
+                binding.secondaryActionButton.visibility = View.VISIBLE
+                binding.secondaryActionButton.text = "Skip for now"
+                showFeedback(null)
+            }
+
+            OnboardingStep.CONNECT -> {
+                setBadge(R.drawable.ic_call, R.color.brand_primary)
+                binding.stepTitleText.text = "Connect to HangVidU"
+                binding.stepBodyText.text =
+                    "Tap below to open HangVidU, then tap Connect. Once HangVidU says Connected, you're all done!"
+                binding.primaryActionButton.text = when (syncState.status) {
+                    SyncStatus.STARTING_PAIRING -> "Opening HangVidU…"
+                    SyncStatus.CHECKING_PAIRING -> "Checking connection…"
+                    else -> "Connect to HangVidU"
+                }
+                binding.primaryActionButton.isEnabled = firebaseReady && !isBusy
+                binding.secondaryActionButton.visibility = View.GONE
+                renderUnpairedFeedback(syncState)
+            }
+
+            OnboardingStep.CONNECTED -> {
+                renderConnectedState(syncState, perms, isBusy)
+            }
+        }
+
+        val isConnected = currentStep == OnboardingStep.CONNECTED
+        binding.footerTestRingButton.visibility = if (isConnected) View.GONE else View.VISIBLE
+        binding.footerRefreshButton.visibility =
+            if (isConnected && syncState.status == SyncStatus.ERROR) View.VISIBLE else View.GONE
+        binding.footerDisconnectButton.visibility = if (isConnected) View.VISIBLE else View.GONE
+        binding.footerDisconnectButton.isEnabled = !isBusy
+        binding.footerRefreshButton.isEnabled = firebaseReady && !isBusy
+    }
+
+    private fun renderUnpairedFeedback(syncState: TokenSyncState) {
+        when {
+            syncState.status == SyncStatus.STARTING_PAIRING -> {
+                showFeedback("Opening HangVidU…", isError = false)
+            }
+
+            syncState.status == SyncStatus.CHECKING_PAIRING -> {
+                showFeedback("Checking connection…", isError = false)
+            }
+
+            !syncState.errorMessage.isNullOrBlank() -> {
+                showFeedback(syncState.errorMessage, isError = true)
+            }
+
+            transientFeedback != null -> {
+                val (msg, isErr) = transientFeedback!!
+                showFeedback(msg, isError = isErr)
+            }
+
+            else -> showFeedback(null)
         }
     }
 
-    private fun renderConnectionState(state: TokenSyncState) {
-        val firebaseReady = FirebaseConfig.isConfigured(this)
-        val isBusy = state.status == SyncStatus.STARTING_PAIRING ||
-            state.status == SyncStatus.CHECKING_PAIRING ||
-            state.status == SyncStatus.SYNCING
+    private fun renderConnectedState(
+        syncState: TokenSyncState,
+        perms: PermissionSnapshot,
+        isBusy: Boolean,
+    ) {
+        val missingRequiredPerm = !perms.notificationsGranted || !perms.fullScreenIntentGranted
+        val accountLabel = syncState.accountLabel?.trim().orEmpty()
 
-        if (!state.isConnected) {
-            binding.unpairedContainer.visibility = View.VISIBLE
-            binding.pairedContainer.visibility = View.GONE
-            binding.connectButton.isEnabled = firebaseReady && !isBusy
-
-            when {
-                state.status == SyncStatus.STARTING_PAIRING -> {
-                    showPairingFeedback("Opening HangVidU…", isError = false)
-                }
-
-                state.status == SyncStatus.CHECKING_PAIRING -> {
-                    showPairingFeedback("Checking connection…", isError = false)
-                }
-
-                !state.errorMessage.isNullOrBlank() -> {
-                    showPairingFeedback(state.errorMessage, isError = true)
-                }
-
-                else -> {
-                    showPairingFeedback(null)
-                }
-            }
-            return
+        if (missingRequiredPerm) {
+            setBadge(R.drawable.ic_notifications, R.color.brand_primary)
+        } else {
+            setBadge(R.drawable.ic_check_circle, R.color.call_answer_green)
         }
 
-        binding.unpairedContainer.visibility = View.GONE
-        binding.pairedContainer.visibility = View.VISIBLE
-        binding.resyncTokenButton.isEnabled = firebaseReady && !isBusy
-        binding.disconnectButton.isEnabled = !isBusy
-
-        val accountLabel = state.accountLabel?.trim().orEmpty()
-        binding.connectedAccountText.text = if (accountLabel.isNotEmpty()) {
+        binding.stepTitleText.text = if (accountLabel.isNotEmpty()) {
             "Connected as $accountLabel"
         } else {
             "Connected to HangVidU"
         }
 
-        val timeText = if (state.lastSyncedAtMs > 0L) {
-            DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(state.lastSyncedAtMs))
-        } else {
-            null
+        binding.stepBodyText.text = when {
+            !perms.notificationsGranted ->
+                "Notifications are turned off. Allow notifications so this phone can ring for incoming calls."
+
+            !perms.fullScreenIntentGranted ->
+                "Lock-screen alerts are turned off. Turn them on so incoming calls wake up your phone."
+
+            else ->
+                "All set! This phone will ring when someone calls you on HangVidU."
         }
 
-        when (state.status) {
-            SyncStatus.STARTING_PAIRING,
-            SyncStatus.CHECKING_PAIRING,
-            SyncStatus.SYNCING,
-            -> {
-                binding.connectionStatusText.text = "Checking connection…"
-                binding.connectionStatusText.setTextColor(
-                    ContextCompat.getColor(this, R.color.brand_primary)
-                )
-                showPairingFeedback(null)
+        if (missingRequiredPerm) {
+            binding.primaryActionButton.text = "Fix Call Permission"
+            binding.primaryActionButton.isEnabled = true
+            binding.secondaryActionButton.visibility = View.VISIBLE
+            binding.secondaryActionButton.text = "Test ringtone"
+        } else {
+            binding.primaryActionButton.text = "Test Ringtone"
+            binding.primaryActionButton.isEnabled = true
+            binding.secondaryActionButton.visibility = View.GONE
+        }
+
+        when {
+            isBusy -> showFeedback("Checking connection…", isError = false)
+            syncState.status == SyncStatus.ERROR ->
+                showFeedback(syncState.errorMessage ?: "Connection check failed.", isError = true)
+            else -> showFeedback(null)
+        }
+    }
+
+    private fun setBadge(iconRes: Int, colorRes: Int) {
+        binding.stepIconView.setImageResource(iconRes)
+        binding.stepIconBadge.setCardBackgroundColor(ContextCompat.getColor(this, colorRes))
+    }
+
+    private fun showFeedback(message: String?, isError: Boolean = false) {
+        if (message.isNullOrBlank()) {
+            binding.feedbackText.visibility = View.GONE
+            return
+        }
+        binding.feedbackText.visibility = View.VISIBLE
+        binding.feedbackText.text = message
+        val colorRes = if (isError) R.color.status_error_fg else R.color.brand_primary
+        binding.feedbackText.setTextColor(ContextCompat.getColor(this, colorRes))
+    }
+
+    private fun handlePrimaryAction() {
+        transientFeedback = null
+        when (currentStep) {
+            OnboardingStep.NOTIFICATIONS -> requestOrOpenNotificationSettings()
+            OnboardingStep.FULL_SCREEN_INTENT -> openFullScreenIntentSettings()
+            OnboardingStep.BATTERY_OPTIMIZATION -> requestBatteryOptimizationExemption()
+            OnboardingStep.CONNECT -> startOneWayPairing()
+            OnboardingStep.CONNECTED -> {
+                val perms = readPermissionSnapshot()
+                when {
+                    !perms.notificationsGranted -> requestOrOpenNotificationSettings()
+                    !perms.fullScreenIntentGranted -> openFullScreenIntentSettings()
+                    else -> showTestRingtoneOptions()
+                }
+            }
+        }
+    }
+
+    private fun handleSecondaryAction() {
+        when (currentStep) {
+            OnboardingStep.BATTERY_OPTIMIZATION -> {
+                batteryStepSkipped = true
+                renderScreen()
             }
 
-            SyncStatus.CONNECTED -> {
-                val syncedSuffix = timeText?.let { " (checked $it)" }.orEmpty()
-                binding.connectionStatusText.text = "Ready for incoming calls$syncedSuffix"
-                binding.connectionStatusText.setTextColor(
-                    ContextCompat.getColor(this, R.color.status_ok_fg)
-                )
-                showPairingFeedback(null)
-            }
-
-            SyncStatus.ERROR -> {
-                binding.connectionStatusText.text =
-                    "Connection check failed: ${state.errorMessage ?: "Try Refresh Connection"}"
-                binding.connectionStatusText.setTextColor(
-                    ContextCompat.getColor(this, R.color.status_error_fg)
-                )
-                showPairingFeedback(null)
-            }
-
-            SyncStatus.UNPAIRED -> Unit
+            OnboardingStep.CONNECTED -> showTestRingtoneOptions()
+            else -> Unit
         }
     }
 
     private fun startOneWayPairing() {
-        showPairingFeedback(null)
+        transientFeedback = null
         lifecycleScope.launch {
             when (val result = TokenSyncManager.startPairing(applicationContext)) {
                 is PushTokenApiResult.StartPairingSuccess -> {
@@ -251,12 +355,14 @@ class MainActivity : AppCompatActivity() {
                     try {
                         startActivity(viewIntent)
                     } catch (_: ActivityNotFoundException) {
-                        showPairingFeedback("No browser found to open hangvidu.com.", isError = true)
+                        transientFeedback = "No browser found to open hangvidu.com." to true
+                        renderScreen()
                     }
                 }
 
                 is PushTokenApiResult.Error -> {
-                    showPairingFeedback(result.message, isError = true)
+                    transientFeedback = result.message to true
+                    renderScreen()
                 }
 
                 else -> Unit
@@ -264,78 +370,45 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun disconnectPhone() {
-        binding.disconnectButton.isEnabled = false
-        binding.resyncTokenButton.isEnabled = false
-        showPairingFeedback("Disconnecting…", isError = false)
+    private fun confirmDisconnect() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Disconnect this phone?")
+            .setMessage("This phone will stop ringing for HangVidU calls until you connect it again.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Disconnect") { _, _ -> disconnectPhone() }
+            .show()
+    }
 
+    private fun disconnectPhone() {
+        binding.footerDisconnectButton.isEnabled = false
         lifecycleScope.launch {
             val warning = TokenSyncManager.disconnect(applicationContext)
-            if (warning != null) {
-                showPairingFeedback(warning, isError = true)
+            plannedSteps = OnboardingStepResolver.buildPlannedSteps(readPermissionSnapshot())
+            transientFeedback = if (warning != null) {
+                warning to true
             } else {
-                showPairingFeedback("Disconnected. Tap Connect to HangVidU anytime to reconnect.", isError = false)
+                "Disconnected. Tap Connect to HangVidU anytime to reconnect." to false
             }
+            renderScreen()
         }
     }
 
-    private fun showPairingFeedback(message: String?, isError: Boolean = false) {
-        if (message.isNullOrBlank()) {
-            binding.pairingFeedbackText.visibility = View.GONE
-            return
-        }
-        binding.pairingFeedbackText.visibility = View.VISIBLE
-        binding.pairingFeedbackText.text = message
-        val colorRes = if (isError) R.color.status_error_fg else R.color.brand_primary
-        binding.pairingFeedbackText.setTextColor(ContextCompat.getColor(this, colorRes))
-    }
-
-    private fun refreshPermissionsChecklist() {
-        // 1. Notifications
-        val notifGranted = isNotificationPermissionGranted()
-        binding.notificationPermStatus.text = if (notifGranted) {
-            "Allowed"
-        } else {
-            "Needed to show incoming calls"
-        }
-        binding.notificationPermStatus.setTextColor(
-            ContextCompat.getColor(this, if (notifGranted) R.color.status_ok_fg else R.color.status_warn_fg)
-        )
-        binding.notificationPermButton.text = if (notifGranted) "Done" else "Allow"
-
-        // 2. Full-screen intent (Android 14+)
+    private fun readPermissionSnapshot(): PermissionSnapshot {
         val notificationManager = getSystemService(NotificationManager::class.java)
         val fullScreenGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             notificationManager?.canUseFullScreenIntent() == true
         } else {
             true
         }
-        binding.fullScreenPermStatus.text = if (fullScreenGranted) {
-            "Allowed"
-        } else {
-            "Turn on so calls wake up your phone"
-        }
-        binding.fullScreenPermStatus.setTextColor(
-            ContextCompat.getColor(this, if (fullScreenGranted) R.color.status_ok_fg else R.color.status_warn_fg)
-        )
-        binding.fullScreenPermButton.text = if (fullScreenGranted) "Done" else "Turn On"
-
-        // 3. Battery optimization exemption
         val powerManager = getSystemService(PowerManager::class.java)
-        val batteryExempt = powerManager?.isIgnoringBatteryOptimizations(packageName) == true
-        binding.batteryPermStatus.text = if (batteryExempt) {
-            "Allowed"
-        } else {
-            "Recommended so calls ring right away"
-        }
-        binding.batteryPermStatus.setTextColor(
-            ContextCompat.getColor(this, if (batteryExempt) R.color.status_ok_fg else R.color.status_warn_fg)
-        )
-        binding.batteryPermButton.text = if (batteryExempt) "Done" else "Allow"
+        val batteryIgnored = powerManager?.isIgnoringBatteryOptimizations(packageName) == true
 
-        val allPermissionsGranted = notifGranted && fullScreenGranted && batteryExempt
-        binding.permissionsReminderText.visibility =
-            if (allPermissionsGranted) View.GONE else View.VISIBLE
+        return PermissionSnapshot(
+            notificationsGranted = isNotificationPermissionGranted(),
+            fullScreenIntentGranted = fullScreenGranted,
+            batteryOptimizationIgnored = batteryIgnored,
+            batteryStepSkipped = batteryStepSkipped,
+        )
     }
 
     private fun isNotificationPermissionGranted(): Boolean {
@@ -355,8 +428,10 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.checkSelfPermission(
                 this,
                 Manifest.permission.POST_NOTIFICATIONS,
-            ) != PackageManager.PERMISSION_GRANTED
+            ) != PackageManager.PERMISSION_GRANTED &&
+            !hasRequestedNotificationOnce
         ) {
+            hasRequestedNotificationOnce = true
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             return
         }
@@ -389,14 +464,8 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("BatteryLife")
     private fun requestBatteryOptimizationExemption() {
-        val powerManager = getSystemService(PowerManager::class.java)
-        val isExempt = powerManager?.isIgnoringBatteryOptimizations(packageName) == true
-        val intent = if (!isExempt) {
-            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                data = Uri.parse("package:$packageName")
-            }
-        } else {
-            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+            data = Uri.parse("package:$packageName")
         }
         try {
             startActivity(intent)
@@ -405,10 +474,28 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showTestRingtoneOptions() {
+        if (delayedTestTimer != null) {
+            cancelDelayedTest()
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Test ringtone")
+            .setItems(arrayOf("Ring right now", "Ring in 5 seconds (lock phone to test)")) { _, which ->
+                if (which == 0) {
+                    triggerLocalTestCall(launchActivityNow = true)
+                } else {
+                    startDelayedTestCountdown()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun startDelayedTestCountdown() {
         cancelDelayedTest()
         binding.testRingStatusText.visibility = View.VISIBLE
-        binding.testRingDelayedButton.text = "Cancel 5s Test"
+        binding.footerTestRingButton.text = "Cancel 5s test"
 
         delayedTestTimer = object : CountDownTimer(5_000L, 1_000L) {
             override fun onTick(millisUntilFinished: Long) {
@@ -419,7 +506,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onFinish() {
                 delayedTestTimer = null
-                binding.testRingDelayedButton.text = "Test on Lock Screen (5s delay)"
+                binding.footerTestRingButton.text = "Test ringtone"
                 binding.testRingStatusText.visibility = View.GONE
                 triggerLocalTestCall(launchActivityNow = false)
             }
@@ -429,7 +516,7 @@ class MainActivity : AppCompatActivity() {
     private fun cancelDelayedTest() {
         delayedTestTimer?.cancel()
         delayedTestTimer = null
-        binding.testRingDelayedButton.text = "Test on Lock Screen (5s delay)"
+        binding.footerTestRingButton.text = "Test ringtone"
         binding.testRingStatusText.visibility = View.GONE
     }
 
@@ -456,7 +543,7 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) {
             binding.testRingStatusText.visibility = View.VISIBLE
             binding.testRingStatusText.text =
-                "Could not start ringtone: ${e.message}. Allow Notifications and Background Battery above."
+                "Could not start ringtone: ${e.message}."
         }
     }
 }
