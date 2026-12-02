@@ -23,9 +23,6 @@ data class StoredPairing(
 
     val isConnected: Boolean
         get() = stage == PairingStage.CONNECTED && hasCredentials
-
-    val isPending: Boolean
-        get() = stage == PairingStage.PENDING && hasCredentials
 }
 
 class TokenSyncStore(context: Context) {

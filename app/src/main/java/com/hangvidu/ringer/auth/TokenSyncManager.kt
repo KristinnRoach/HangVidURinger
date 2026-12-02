@@ -9,6 +9,7 @@ import com.hangvidu.ringer.model.CallPayload
 import com.hangvidu.ringer.net.DeviceInfo
 import com.hangvidu.ringer.net.PushTokenApiClient
 import com.hangvidu.ringer.net.PushTokenApiResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,9 +30,6 @@ data class TokenSyncState(
     val status: SyncStatus = SyncStatus.UNPAIRED,
     val isConnected: Boolean = false,
     val accountLabel: String? = null,
-    val fcmToken: String? = null,
-    val tokenId: String? = null,
-    val lastSyncedAtMs: Long = 0L,
     val errorMessage: String? = null,
 )
 
@@ -55,9 +53,6 @@ object TokenSyncManager {
             status = status,
             isConnected = stored.isConnected,
             accountLabel = stored.accountLabel,
-            fcmToken = stored.fcmToken,
-            tokenId = stored.tokenId,
-            lastSyncedAtMs = stored.lastSyncedAtMs,
             errorMessage = if (stored.isConnected) stored.lastError else null,
         )
     }
@@ -113,7 +108,6 @@ object TokenSyncManager {
                     _state.value = TokenSyncState(
                         status = SyncStatus.UNPAIRED,
                         isConnected = false,
-                        fcmToken = fcmToken,
                         errorMessage = null,
                     )
                     Log.i(TAG, "Started 1-way pairing session for device $deviceId")
@@ -132,6 +126,8 @@ object TokenSyncManager {
 
                 else -> result
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             val message = e.message ?: "Could not start connecting to HangVidU."
             _state.value = _state.value.copy(
@@ -210,9 +206,6 @@ object TokenSyncManager {
                         status = SyncStatus.CONNECTED,
                         isConnected = true,
                         accountLabel = resolvedLabel,
-                        fcmToken = fcmToken,
-                        tokenId = result.tokenId,
-                        lastSyncedAtMs = now,
                         errorMessage = null,
                     )
                     Log.i(TAG, "Synced native push token (tokenId=${result.tokenId}, account=$resolvedLabel)")
@@ -242,7 +235,6 @@ object TokenSyncManager {
                         _state.value = _state.value.copy(
                             status = SyncStatus.ERROR,
                             isConnected = true,
-                            fcmToken = fcmToken,
                             errorMessage = result.message,
                         )
                         Log.w(TAG, "Failed to sync push token: ${result.message}")
@@ -259,6 +251,8 @@ object TokenSyncManager {
 
                 else -> result
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             val message = e.message ?: "Could not refresh connection."
             if (wasConnected) {
