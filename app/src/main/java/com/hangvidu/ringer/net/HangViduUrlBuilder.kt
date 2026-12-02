@@ -7,6 +7,10 @@ import java.nio.charset.StandardCharsets
 object HangViduUrlBuilder {
     const val BASE_URL = "https://hangvidu.com/"
 
+    // Tells HangVidU this browser is on a phone with the Ringer, so it skips its own
+    // call dialog/ringtone and the backend skips call Web Push to it.
+    private val RINGER_MARKER = "ringer" to "1"
+
     fun buildPairRingerUrl(sessionId: String): String {
         val trimmed = sessionId.trim()
         require(trimmed.isNotEmpty()) { "sessionId must not be blank" }
@@ -23,15 +27,17 @@ object HangViduUrlBuilder {
         addIfNotBlank(params, "callerName", payload.callerName)
         addIfNotBlank(params, "timestamp", payload.timestamp)
         params += "accept" to "1"
+        params += RINGER_MARKER
         return buildUrl(params)
     }
 
     fun buildMissedCallUrl(payload: CallPayload): String {
-        return when {
-            payload.roomId.isNotBlank() -> buildUrl(listOf("conversationId" to payload.roomId.trim()))
-            payload.callerId.isNotBlank() -> buildUrl(listOf("contact" to payload.callerId.trim()))
-            else -> BASE_URL
+        val target = when {
+            payload.roomId.isNotBlank() -> listOf("conversationId" to payload.roomId.trim())
+            payload.callerId.isNotBlank() -> listOf("contact" to payload.callerId.trim())
+            else -> emptyList()
         }
+        return buildUrl(target + RINGER_MARKER)
     }
 
     private fun addIfNotBlank(

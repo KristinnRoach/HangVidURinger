@@ -41,7 +41,8 @@ class HangViduUrlBuilderTest {
                 "&callerId=uid-alice" +
                 "&callerName=Alice%20Smith" +
                 "&timestamp=1733090000000" +
-                "&accept=1",
+                "&accept=1" +
+                "&ringer=1",
             url,
         )
     }
@@ -65,7 +66,7 @@ class HangViduUrlBuilderTest {
         val url = HangViduUrlBuilder.buildAcceptCallUrl(payload)
 
         assertEquals(
-            "https://hangvidu.com/?call=1&conversationId=room-1&callerId=uid-1&accept=1",
+            "https://hangvidu.com/?call=1&conversationId=room-1&callerId=uid-1&accept=1&ringer=1",
             url,
         )
     }
@@ -87,7 +88,7 @@ class HangViduUrlBuilderTest {
         )
 
         assertEquals(
-            "https://hangvidu.com/?conversationId=room-7",
+            "https://hangvidu.com/?conversationId=room-7&ringer=1",
             HangViduUrlBuilder.buildMissedCallUrl(payload),
         )
     }
@@ -109,7 +110,7 @@ class HangViduUrlBuilderTest {
         )
 
         assertEquals(
-            "https://hangvidu.com/?contact=uid-alice",
+            "https://hangvidu.com/?contact=uid-alice&ringer=1",
             HangViduUrlBuilder.buildMissedCallUrl(payload),
         )
     }
@@ -131,7 +132,7 @@ class HangViduUrlBuilderTest {
         )
 
         assertEquals(
-            "https://hangvidu.com/",
+            "https://hangvidu.com/?ringer=1",
             HangViduUrlBuilder.buildMissedCallUrl(payload),
         )
     }
