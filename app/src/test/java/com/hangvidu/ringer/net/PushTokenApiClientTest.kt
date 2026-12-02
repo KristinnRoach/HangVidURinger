@@ -10,6 +10,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.TimeUnit
 
 class PushTokenApiClientTest {
     private lateinit var server: MockWebServer
@@ -223,5 +224,23 @@ class PushTokenApiClientTest {
         assertEquals("room-1", body.get("roomId").asString)
         assertEquals("uid-caller", body.get("callerId").asString)
         assertEquals("invite-1", body.get("callInviteId").asString)
+    }
+
+    @Test
+    fun declineCallRespectsBoundedCallTimeout() {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeadersDelay(2, TimeUnit.SECONDS)
+                .setBody("""{"success":true}""")
+        )
+        val boundedClient = PushTokenApiClient(
+            baseUrl = server.url("/").toString(),
+            declineCallTimeoutMs = 200L,
+        )
+
+        val result = boundedClient.declineCall("dev_abc", "sec_xyz", "room-1", "uid-caller", null)
+
+        assertTrue(result is PushTokenApiResult.Error)
     }
 }

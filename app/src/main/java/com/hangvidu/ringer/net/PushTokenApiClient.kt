@@ -36,6 +36,7 @@ class PushTokenApiClient(
     private val baseUrl: String = DEFAULT_BASE_URL,
     private val httpClient: OkHttpClient = defaultHttpClient(),
     private val gson: Gson = Gson(),
+    private val declineCallTimeoutMs: Long = DEFAULT_DECLINE_CALL_TIMEOUT_MS,
 ) {
     private val normalizedBaseUrl = baseUrl.trimEnd('/')
 
@@ -137,6 +138,7 @@ class PushTokenApiClient(
             endpoint = "declineNativeCall",
             authorizationHeader = deviceAuthHeader(deviceId, deviceSecret),
             jsonBody = gson.toJson(payload),
+            callTimeoutMs = declineCallTimeoutMs,
         ) {
             PushTokenApiResult.DeclineSuccess
         }
@@ -146,6 +148,7 @@ class PushTokenApiClient(
         endpoint: String,
         authorizationHeader: String?,
         jsonBody: String,
+        callTimeoutMs: Long? = null,
         onSuccess: (JsonObject?) -> PushTokenApiResult,
     ): PushTokenApiResult {
         val requestBuilder = Request.Builder()
@@ -157,8 +160,16 @@ class PushTokenApiClient(
             requestBuilder.header("Authorization", authorizationHeader)
         }
 
+        val client = if (callTimeoutMs != null) {
+            httpClient.newBuilder()
+                .callTimeout(callTimeoutMs, TimeUnit.MILLISECONDS)
+                .build()
+        } else {
+            httpClient
+        }
+
         return try {
-            httpClient.newCall(requestBuilder.build()).execute().use { response ->
+            client.newCall(requestBuilder.build()).execute().use { response ->
                 val rawBody = response.body?.string().orEmpty()
                 val parsedJson = parseJsonObjectOrNull(rawBody)
 
@@ -227,6 +238,8 @@ class PushTokenApiClient(
 
     companion object {
         const val DEFAULT_BASE_URL = "https://europe-west1-vidu-aae11.cloudfunctions.net"
+        // Keep decline requests safely under Android's ~10s BroadcastReceiver.goAsync() window.
+        const val DEFAULT_DECLINE_CALL_TIMEOUT_MS = 8_000L
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
         fun deviceAuthHeader(deviceId: String, deviceSecret: String): String =
