@@ -38,6 +38,13 @@ The project builds out of the box without `app/google-services.json` (you can in
    (`app/google-services.json` is listed in `.gitignore` and must not be committed.)
 
 5. Rebuild and reinstall the app.
+6. **Firebase App Check (debug builds):** `vidu-aae11` enforces Firebase App Check on Firebase Auth. Debug builds use `DebugAppCheckProviderFactory` (release builds use Play Integrity). After launching the debug build on your device, grab its debug token from logcat:
+
+   ```bash
+   adb logcat | grep DebugAppCheckProvider
+   ```
+
+   Then register that token in **Firebase Console → App Check → Apps → HangVidURinger → Manage debug tokens**.
 
 ## Building & Testing
 
