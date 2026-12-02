@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">HangVidU Ringer</string>
-    <string name="app_subtitle">Rings your phone for incoming HangVidU calls</string>
     <string name="incoming_call_header">HangVidU Call</string>
     <string name="answer">Answer</string>
     <string name="decline">Decline</string>

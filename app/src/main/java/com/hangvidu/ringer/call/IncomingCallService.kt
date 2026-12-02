@@ -34,32 +34,28 @@ class IncomingCallService : Service() {
     override fun onCreate() {
         super.onCreate()
         CallNotificationChannels.ensureCreated(this)
-        callRinger = CallRinger(this)
+        callRinger = CallRinger(
+            context = this,
+            onCallAudioStarted = {
+                Log.i(TAG, "Call audio started; stopping ringer")
+                stopRingingAndSelf()
+            },
+        )
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
-            ACTION_START_RINGING -> {
-                val payload = CallPayloadIntent.readFromIntent(intent)
-                if (payload == null) {
-                    Log.w(TAG, "ACTION_START_RINGING received without valid CallPayload")
-                    stopRingingAndSelf()
-                    return START_NOT_STICKY
-                }
+        if (intent?.action == ACTION_START_RINGING) {
+            val payload = CallPayloadIntent.readFromIntent(intent)
+            if (payload != null) {
                 val launchActivityNow = intent.getBooleanExtra(EXTRA_LAUNCH_ACTIVITY_NOW, false)
                 handleStartRinging(payload, launchActivityNow)
+                return START_NOT_STICKY
             }
-
-            ACTION_STOP_RINGING -> {
-                stopRingingAndSelf()
-            }
-
-            else -> {
-                stopRingingAndSelf()
-            }
+            Log.w(TAG, "ACTION_START_RINGING received without valid CallPayload")
         }
+        stopRingingAndSelf()
         return START_NOT_STICKY
     }
 
@@ -158,7 +154,7 @@ class IncomingCallService : Service() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setAutoCancel(false)
-            .setSilent(true)
+            .setDeleteIntent(declinePendingIntent)
             .setStyle(
                 NotificationCompat.CallStyle.forIncomingCall(
                     callerPerson,
@@ -225,12 +221,13 @@ class IncomingCallService : Service() {
         const val RING_TIMEOUT_MS = 40_000L
 
         private const val ACTION_START_RINGING = "com.hangvidu.ringer.action.START_RINGING"
-        private const val ACTION_STOP_RINGING = "com.hangvidu.ringer.action.STOP_RINGING"
         private const val EXTRA_LAUNCH_ACTIVITY_NOW = "com.hangvidu.ringer.extra.LAUNCH_ACTIVITY_NOW"
 
         private const val REQUEST_CODE_FULL_SCREEN = 2001
         private const val REQUEST_CODE_ANSWER = 2002
         private const val REQUEST_CODE_DECLINE = 2003
+
+        private val mainHandler = Handler(Looper.getMainLooper())
 
         fun startRinging(
             context: Context,
@@ -245,14 +242,27 @@ class IncomingCallService : Service() {
             ContextCompat.startForegroundService(context, intent)
         }
 
-        fun stopRinging(context: Context) {
-            ActiveCallState.clear()
-            context.getSystemService(NotificationManager::class.java)
-                ?.cancel(NOTIFICATION_ID_INCOMING_CALL)
-            val stopIntent = Intent(context, IncomingCallService::class.java).apply {
-                action = ACTION_STOP_RINGING
+        fun stopRinging(context: Context, matchingCall: CallPayload? = null) {
+            val appContext = context.applicationContext
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                stopRingingOnMain(appContext, matchingCall)
+            } else {
+                mainHandler.post { stopRingingOnMain(appContext, matchingCall) }
             }
-            context.stopService(stopIntent)
+        }
+
+        private fun stopRingingOnMain(appContext: Context, matchingCall: CallPayload?) {
+            if (matchingCall != null) {
+                val active = ActiveCallState.activeCall.value
+                if (active == null || !active.matchesCall(matchingCall)) {
+                    Log.i(TAG, "Ignoring stop-ringing for non-active call (room=${matchingCall.roomId})")
+                    return
+                }
+            }
+            ActiveCallState.clear()
+            appContext.getSystemService(NotificationManager::class.java)
+                ?.cancel(NOTIFICATION_ID_INCOMING_CALL)
+            appContext.stopService(Intent(appContext, IncomingCallService::class.java))
         }
     }
 }

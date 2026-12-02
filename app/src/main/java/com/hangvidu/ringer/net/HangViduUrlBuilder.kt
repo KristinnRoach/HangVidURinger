@@ -1,14 +1,21 @@
 package com.hangvidu.ringer.net
 
 import com.hangvidu.ringer.model.CallPayload
-import java.net.URI
-import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
 object HangViduUrlBuilder {
     const val BASE_URL = "https://hangvidu.com/"
-    const val PAIR_RINGER_URL = "https://hangvidu.com/?pairRinger=1"
+
+    // Tells HangVidU this browser is on a phone with the Ringer, so it skips its own
+    // call dialog/ringtone and the backend skips call Web Push to it.
+    private val RINGER_MARKER = "ringer" to "1"
+
+    fun buildPairRingerUrl(sessionId: String): String {
+        val trimmed = sessionId.trim()
+        require(trimmed.isNotEmpty()) { "sessionId must not be blank" }
+        return buildUrl(listOf("pairRinger" to trimmed))
+    }
 
     fun buildAcceptCallUrl(payload: CallPayload): String {
         val params = mutableListOf<Pair<String, String>>()
@@ -20,15 +27,17 @@ object HangViduUrlBuilder {
         addIfNotBlank(params, "callerName", payload.callerName)
         addIfNotBlank(params, "timestamp", payload.timestamp)
         params += "accept" to "1"
+        params += RINGER_MARKER
         return buildUrl(params)
     }
 
     fun buildMissedCallUrl(payload: CallPayload): String {
-        return when {
-            payload.roomId.isNotBlank() -> buildUrl(listOf("conversationId" to payload.roomId.trim()))
-            payload.callerId.isNotBlank() -> buildUrl(listOf("contact" to payload.callerId.trim()))
-            else -> BASE_URL
+        val target = when {
+            payload.roomId.isNotBlank() -> listOf("conversationId" to payload.roomId.trim())
+            payload.callerId.isNotBlank() -> listOf("contact" to payload.callerId.trim())
+            else -> emptyList()
         }
+        return buildUrl(target + RINGER_MARKER)
     }
 
     private fun addIfNotBlank(
@@ -53,58 +62,5 @@ object HangViduUrlBuilder {
     private fun encodeQueryComponent(value: String): String {
         return URLEncoder.encode(value, StandardCharsets.UTF_8.name())
             .replace("+", "%20")
-    }
-}
-
-object PairingDeepLinkParser {
-    const val SCHEME = "hangviduringer"
-    const val HOST = "pair"
-
-    /**
-     * Extracts the pairing code from a `hangviduringer://pair?code=<rawCode>` URI.
-     */
-    fun extractCodeFromDeepLink(uriString: String?): String? {
-        val trimmed = uriString?.trim().orEmpty()
-        if (trimmed.isEmpty()) return null
-        val uri = try {
-            URI(trimmed)
-        } catch (_: Exception) {
-            return null
-        }
-
-        if (!SCHEME.equals(uri.scheme, ignoreCase = true)) return null
-        if (!HOST.equals(uri.host, ignoreCase = true)) return null
-
-        val rawQuery = uri.rawQuery ?: return null
-        for (pair in rawQuery.split('&')) {
-            val idx = pair.indexOf('=')
-            if (idx <= 0) continue
-            val key = decodeQueryComponent(pair.substring(0, idx))
-            if (key == "code") {
-                val value = decodeQueryComponent(pair.substring(idx + 1)).trim()
-                if (value.isNotEmpty()) return value
-            }
-        }
-        return null
-    }
-
-    /**
-     * Accepts either a raw pairing code pasted by the user or a full `hangviduringer://pair?code=...` link.
-     */
-    fun normalizePastedInput(input: String?): String? {
-        val trimmed = input?.trim().orEmpty()
-        if (trimmed.isEmpty()) return null
-        if (trimmed.startsWith("$SCHEME://", ignoreCase = true)) {
-            return extractCodeFromDeepLink(trimmed)
-        }
-        return trimmed
-    }
-
-    private fun decodeQueryComponent(value: String): String {
-        return try {
-            URLDecoder.decode(value, StandardCharsets.UTF_8.name())
-        } catch (_: Exception) {
-            value
-        }
     }
 }

@@ -137,7 +137,7 @@ class IncomingCallActivity : AppCompatActivity() {
     private fun declineCall() {
         if (hasHandledAction) return
         hasHandledAction = true
-        IncomingCallService.stopRinging(applicationContext)
+        CallActionReceiver.declineCall(this)
         finish()
     }
 

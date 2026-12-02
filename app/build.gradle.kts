@@ -36,8 +36,8 @@ android {
         applicationId = "com.hangvidu.ringer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 8
+        versionName = "0.5.3"
 
         buildConfigField("boolean", "HAS_GOOGLE_SERVICES", hasGoogleServicesJson.toString())
     }

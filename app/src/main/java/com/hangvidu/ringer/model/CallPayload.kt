@@ -2,11 +2,18 @@ package com.hangvidu.ringer.model
 
 enum class PushMessageType(val wireValue: String) {
     INCOMING_CALL("incoming_call"),
-    MISSED_CALL("missed_call");
+    MISSED_CALL("missed_call"),
+    STOP_RINGING("stop_ringing");
 
     companion object {
+        // Sent by HangVidU when the call was answered or declined on another device.
+        private val STOP_RINGING_ALIASES = setOf("call_answered", "call_declined")
+
         fun fromWireValue(value: String?): PushMessageType? {
             val normalized = value?.trim()?.lowercase() ?: return null
+            if (normalized in STOP_RINGING_ALIASES) {
+                return STOP_RINGING
+            }
             return entries.firstOrNull { it.wireValue == normalized }
         }
     }
@@ -35,6 +42,7 @@ data class CallPayload(
             when (type) {
                 PushMessageType.INCOMING_CALL -> "Incoming call from $displayCallerName"
                 PushMessageType.MISSED_CALL -> "Missed call from $displayCallerName"
+                PushMessageType.STOP_RINGING -> "Call ended"
             }
         }
 
@@ -43,8 +51,19 @@ data class CallPayload(
             when (type) {
                 PushMessageType.INCOMING_CALL -> "Tap to answer"
                 PushMessageType.MISSED_CALL -> "Tap to call back"
+                PushMessageType.STOP_RINGING -> ""
             }
         }
+
+    fun matchesCall(other: CallPayload): Boolean {
+        if (callInviteId != null && other.callInviteId != null) {
+            return callInviteId == other.callInviteId
+        }
+        if (roomId.isNotBlank() && other.roomId.isNotBlank()) {
+            return roomId == other.roomId
+        }
+        return false
+    }
 
     companion object {
         private val TITLE_PREFIXES = listOf(

@@ -17,15 +17,18 @@ data class DeviceInfo(
 )
 
 sealed class PushTokenApiResult {
-    data class PairingSuccess(
-        val deviceId: String,
-        val deviceSecret: String,
+    data class StartPairingSuccess(
+        val sessionId: String,
+        val expiresAt: Long,
+    ) : PushTokenApiResult()
+
+    data class RegisterSuccess(
         val tokenId: String?,
         val accountLabel: String?,
     ) : PushTokenApiResult()
 
-    data class RegisterSuccess(val tokenId: String?) : PushTokenApiResult()
     data object RemoveSuccess : PushTokenApiResult()
+    data object DeclineSuccess : PushTokenApiResult()
     data class Error(val message: String, val httpStatus: Int? = null) : PushTokenApiResult()
 }
 
@@ -33,18 +36,21 @@ class PushTokenApiClient(
     private val baseUrl: String = DEFAULT_BASE_URL,
     private val httpClient: OkHttpClient = defaultHttpClient(),
     private val gson: Gson = Gson(),
+    private val declineCallTimeoutMs: Long = DEFAULT_DECLINE_CALL_TIMEOUT_MS,
 ) {
     private val normalizedBaseUrl = baseUrl.trimEnd('/')
 
-    fun completeNativePushPairing(
-        code: String,
+    fun startNativePushPairing(
         fcmToken: String,
+        deviceId: String,
+        deviceSecretHash: String,
         deviceInfo: DeviceInfo,
     ): PushTokenApiResult {
         val payload = mapOf(
-            "code" to code,
             "token" to fcmToken,
             "platform" to "android",
+            "deviceId" to deviceId,
+            "deviceSecretHash" to deviceSecretHash,
             "deviceInfo" to mapOf(
                 "model" to deviceInfo.model,
                 "osVersion" to deviceInfo.osVersion,
@@ -52,20 +58,18 @@ class PushTokenApiClient(
             ),
         )
         return executePost(
-            endpoint = "completeNativePushPairing",
+            endpoint = "startNativePushPairing",
             authorizationHeader = null,
             jsonBody = gson.toJson(payload),
         ) { bodyJson ->
-            val deviceId = bodyJson?.getStringOrNull("deviceId")
-            val deviceSecret = bodyJson?.getStringOrNull("deviceSecret")
-            if (deviceId.isNullOrBlank() || deviceSecret.isNullOrBlank()) {
-                PushTokenApiResult.Error("Server did not return device credentials.")
+            val sessionId = bodyJson?.getStringOrNull("sessionId")
+            val expiresAt = bodyJson?.getLongOrNull("expiresAt") ?: 0L
+            if (sessionId.isNullOrBlank()) {
+                PushTokenApiResult.Error("Server did not return a pairing session.")
             } else {
-                PushTokenApiResult.PairingSuccess(
-                    deviceId = deviceId,
-                    deviceSecret = deviceSecret,
-                    tokenId = bodyJson.getStringOrNull("tokenId"),
-                    accountLabel = bodyJson.getStringOrNull("accountLabel"),
+                PushTokenApiResult.StartPairingSuccess(
+                    sessionId = sessionId,
+                    expiresAt = expiresAt,
                 )
             }
         }
@@ -91,7 +95,10 @@ class PushTokenApiClient(
             authorizationHeader = deviceAuthHeader(deviceId, deviceSecret),
             jsonBody = gson.toJson(payload),
         ) { bodyJson ->
-            PushTokenApiResult.RegisterSuccess(tokenId = bodyJson?.getStringOrNull("tokenId"))
+            PushTokenApiResult.RegisterSuccess(
+                tokenId = bodyJson?.getStringOrNull("tokenId"),
+                accountLabel = bodyJson?.getStringOrNull("accountLabel"),
+            )
         }
     }
 
@@ -114,10 +121,34 @@ class PushTokenApiClient(
         }
     }
 
+    /** Declines the incoming call on HangVidU so the caller stops ringing. */
+    fun declineCall(
+        deviceId: String,
+        deviceSecret: String,
+        roomId: String,
+        callerId: String,
+        callInviteId: String?,
+    ): PushTokenApiResult {
+        val payload = buildMap {
+            put("roomId", roomId)
+            put("callerId", callerId)
+            if (!callInviteId.isNullOrBlank()) put("callInviteId", callInviteId)
+        }
+        return executePost(
+            endpoint = "declineNativeCall",
+            authorizationHeader = deviceAuthHeader(deviceId, deviceSecret),
+            jsonBody = gson.toJson(payload),
+            callTimeoutMs = declineCallTimeoutMs,
+        ) {
+            PushTokenApiResult.DeclineSuccess
+        }
+    }
+
     private fun executePost(
         endpoint: String,
         authorizationHeader: String?,
         jsonBody: String,
+        callTimeoutMs: Long? = null,
         onSuccess: (JsonObject?) -> PushTokenApiResult,
     ): PushTokenApiResult {
         val requestBuilder = Request.Builder()
@@ -129,8 +160,16 @@ class PushTokenApiClient(
             requestBuilder.header("Authorization", authorizationHeader)
         }
 
+        val client = if (callTimeoutMs != null) {
+            httpClient.newBuilder()
+                .callTimeout(callTimeoutMs, TimeUnit.MILLISECONDS)
+                .build()
+        } else {
+            httpClient
+        }
+
         return try {
-            httpClient.newCall(requestBuilder.build()).execute().use { response ->
+            client.newCall(requestBuilder.build()).execute().use { response ->
                 val rawBody = response.body?.string().orEmpty()
                 val parsedJson = parseJsonObjectOrNull(rawBody)
 
@@ -187,8 +226,20 @@ class PushTokenApiClient(
         return elem.asString.trim().takeIf { it.isNotEmpty() }
     }
 
+    private fun JsonObject.getLongOrNull(key: String): Long? {
+        val elem = get(key) ?: return null
+        if (elem.isJsonNull || !elem.isJsonPrimitive) return null
+        return try {
+            elem.asLong
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     companion object {
         const val DEFAULT_BASE_URL = "https://europe-west1-vidu-aae11.cloudfunctions.net"
+        // Keep decline requests safely under Android's ~10s BroadcastReceiver.goAsync() window.
+        const val DEFAULT_DECLINE_CALL_TIMEOUT_MS = 8_000L
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
         fun deviceAuthHeader(deviceId: String, deviceSecret: String): String =

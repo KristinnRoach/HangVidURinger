@@ -1,8 +1,10 @@
 package com.hangvidu.ringer.model
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CallPayloadParserTest {
@@ -68,6 +70,15 @@ class CallPayloadParserTest {
     }
 
     @Test
+    fun parsesStopRingingAliases() {
+        for (wireType in listOf("call_answered", "call_declined")) {
+            val payload = CallPayloadParser.parse(mapOf("type" to wireType, "roomId" to "room-9"))
+            assertNotNull("Expected $wireType to parse", payload)
+            assertEquals(PushMessageType.STOP_RINGING, payload!!.type)
+        }
+    }
+
+    @Test
     fun returnsNullForUnknownOrMissingType() {
         assertNull(CallPayloadParser.parse(emptyMap()))
         assertNull(CallPayloadParser.parse(mapOf("type" to "chat_message")))
@@ -85,5 +96,33 @@ class CallPayloadParserTest {
         assertEquals("Unknown caller", payload.displayCallerName)
         assertEquals("Incoming call from Unknown caller", payload.notificationTitle)
         assertEquals("Tap to answer", payload.notificationBody)
+    }
+
+    @Test
+    fun matchesCallUsesInviteIdThenRoomIdAndRejectsUncorrelatedStops() {
+        val active = CallPayloadParser.parse(
+            mapOf("type" to "incoming_call", "roomId" to "room-b", "callInviteId" to "inv-2")
+        )!!
+        val sameInvite = CallPayloadParser.parse(
+            mapOf("type" to "call_answered", "roomId" to "room-b", "callInviteId" to "inv-2")
+        )!!
+        val olderInviteSameRoom = CallPayloadParser.parse(
+            mapOf("type" to "call_answered", "roomId" to "room-b", "callInviteId" to "inv-1")
+        )!!
+        val sameRoomNoInvite = CallPayloadParser.parse(
+            mapOf("type" to "call_answered", "roomId" to "room-b")
+        )!!
+        val otherRoomNoInvite = CallPayloadParser.parse(
+            mapOf("type" to "call_answered", "roomId" to "room-a")
+        )!!
+        val uncorrelated = CallPayloadParser.parse(
+            mapOf("type" to "call_answered")
+        )!!
+
+        assertTrue(active.matchesCall(sameInvite))
+        assertFalse(active.matchesCall(olderInviteSameRoom))
+        assertTrue(active.matchesCall(sameRoomNoInvite))
+        assertFalse(active.matchesCall(otherRoomNoInvite))
+        assertFalse(active.matchesCall(uncorrelated))
     }
 }
