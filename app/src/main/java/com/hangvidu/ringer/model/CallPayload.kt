@@ -6,14 +6,8 @@ enum class PushMessageType(val wireValue: String) {
     STOP_RINGING("stop_ringing");
 
     companion object {
-        private val STOP_RINGING_ALIASES = setOf(
-            "stop_ringing",
-            "call_answered",
-            "call_declined",
-            "call_cancelled",
-            "call_canceled",
-            "call_ended",
-        )
+        // Sent by HangVidU when the call was answered or declined on another device.
+        private val STOP_RINGING_ALIASES = setOf("call_answered", "call_declined")
 
         fun fromWireValue(value: String?): PushMessageType? {
             val normalized = value?.trim()?.lowercase() ?: return null
