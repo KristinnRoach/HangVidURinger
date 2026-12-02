@@ -15,7 +15,6 @@ import com.google.firebase.messaging.RemoteMessage
 import com.hangvidu.ringer.R
 import com.hangvidu.ringer.auth.FirebaseConfig
 import com.hangvidu.ringer.auth.TokenSyncManager
-import com.hangvidu.ringer.call.ActiveCallState
 import com.hangvidu.ringer.call.CallNotificationChannels
 import com.hangvidu.ringer.call.IncomingCallService
 import com.hangvidu.ringer.model.CallPayload
@@ -67,20 +66,13 @@ class HangViduMessagingService : FirebaseMessagingService() {
 
             PushMessageType.MISSED_CALL -> {
                 Log.i(TAG, "Received missed_call from ${payload.displayCallerName} (room=${payload.roomId})")
-                IncomingCallService.stopRinging(applicationContext)
+                IncomingCallService.stopRinging(applicationContext, matchingCall = payload)
                 postMissedCallNotification(payload)
             }
 
             PushMessageType.STOP_RINGING -> {
-                val activeInviteId = ActiveCallState.activeCall.value?.callInviteId
-                if (activeInviteId != null && payload.callInviteId != null &&
-                    activeInviteId != payload.callInviteId
-                ) {
-                    Log.i(TAG, "Ignoring stop-ringing for an older call (room=${payload.roomId})")
-                    return
-                }
                 Log.i(TAG, "Received stop-ringing signal (room=${payload.roomId})")
-                IncomingCallService.stopRinging(applicationContext)
+                IncomingCallService.stopRinging(applicationContext, matchingCall = payload)
             }
         }
     }

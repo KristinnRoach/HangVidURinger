@@ -55,6 +55,16 @@ data class CallPayload(
             }
         }
 
+    fun matchesCall(other: CallPayload): Boolean {
+        if (callInviteId != null && other.callInviteId != null) {
+            return callInviteId == other.callInviteId
+        }
+        if (roomId.isNotBlank() && other.roomId.isNotBlank()) {
+            return roomId == other.roomId
+        }
+        return false
+    }
+
     companion object {
         private val TITLE_PREFIXES = listOf(
             "Incoming call from ",
