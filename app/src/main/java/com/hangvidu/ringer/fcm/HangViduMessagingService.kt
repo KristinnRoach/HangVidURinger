@@ -10,7 +10,6 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.hangvidu.ringer.R
@@ -34,7 +33,7 @@ class HangViduMessagingService : FirebaseMessagingService() {
         super.onNewToken(token)
         Log.i(TAG, "FCM token refreshed")
         if (!FirebaseConfig.isConfigured(applicationContext)) return
-        if (FirebaseAuth.getInstance().currentUser == null) return
+        if (!TokenSyncManager.isPaired(applicationContext)) return
 
         serviceScope.launch {
             TokenSyncManager.syncCurrentToken(
@@ -52,8 +51,8 @@ class HangViduMessagingService : FirebaseMessagingService() {
             return
         }
 
-        if (!isIntendedForCurrentUser(payload)) {
-            Log.i(TAG, "Ignoring FCM push intended for another user")
+        if (!TokenSyncManager.isPaired(applicationContext)) {
+            Log.i(TAG, "Ignoring FCM push while device is not paired")
             return
         }
 
@@ -69,13 +68,6 @@ class HangViduMessagingService : FirebaseMessagingService() {
                 postMissedCallNotification(payload)
             }
         }
-    }
-
-    private fun isIntendedForCurrentUser(payload: CallPayload): Boolean {
-        if (payload.targetUserId.isBlank()) return true
-        if (!FirebaseConfig.isConfigured(applicationContext)) return true
-        val currentUid = FirebaseAuth.getInstance().currentUser?.uid ?: return true
-        return currentUid == payload.targetUserId
     }
 
     private fun postMissedCallNotification(payload: CallPayload) {

@@ -3,6 +3,7 @@ package com.hangvidu.ringer.ui
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.NotificationManager
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -11,7 +12,10 @@ import android.os.Bundle
 import android.os.CountDownTimer
 import android.os.PowerManager
 import android.provider.Settings
+import android.text.InputType
 import android.view.View
+import android.widget.EditText
+import android.widget.FrameLayout
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -22,11 +26,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.google.firebase.auth.FirebaseAuth
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.hangvidu.ringer.R
 import com.hangvidu.ringer.auth.FirebaseConfig
-import com.hangvidu.ringer.auth.GoogleSignInHelper
-import com.hangvidu.ringer.auth.GoogleSignInResult
 import com.hangvidu.ringer.auth.SyncStatus
 import com.hangvidu.ringer.auth.TokenSyncManager
 import com.hangvidu.ringer.auth.TokenSyncState
@@ -35,14 +37,15 @@ import com.hangvidu.ringer.call.IncomingCallService
 import com.hangvidu.ringer.databinding.ActivityMainBinding
 import com.hangvidu.ringer.model.CallPayload
 import com.hangvidu.ringer.model.PushMessageType
+import com.hangvidu.ringer.net.HangViduUrlBuilder
+import com.hangvidu.ringer.net.PairingDeepLinkParser
+import com.hangvidu.ringer.net.PushTokenApiResult
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
 import java.text.DateFormat
 import java.util.Date
 
 class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
-    private var authStateListener: FirebaseAuth.AuthStateListener? = null
     private var delayedTestTimer: CountDownTimer? = null
     private var hasTriggeredInitialSync = false
 
@@ -67,12 +70,15 @@ class MainActivity : AppCompatActivity() {
 
         setupListeners()
         observeState()
-        refreshFirebaseAndAuthUi()
+        refreshFirebaseBanner()
         refreshPermissionsChecklist()
 
-        // Automatically sync FCM token on app start when already signed in.
-        if (FirebaseConfig.isConfigured(this) &&
-            FirebaseAuth.getInstance().currentUser != null &&
+        val handledDeepLink = handlePairingIntentIfPresent(intent)
+
+        // Automatically sync FCM token on app start when already paired (unless a new pairing link is running).
+        if (!handledDeepLink &&
+            FirebaseConfig.isConfigured(this) &&
+            TokenSyncManager.isPaired(this) &&
             !hasTriggeredInitialSync
         ) {
             hasTriggeredInitialSync = true
@@ -82,31 +88,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onStart() {
-        super.onStart()
-        if (FirebaseConfig.isConfigured(this)) {
-            val listener = FirebaseAuth.AuthStateListener {
-                refreshFirebaseAndAuthUi()
-            }
-            authStateListener = listener
-            FirebaseAuth.getInstance().addAuthStateListener(listener)
-        }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handlePairingIntentIfPresent(intent)
     }
 
     override fun onResume() {
         super.onResume()
-        refreshFirebaseAndAuthUi()
+        refreshFirebaseBanner()
         refreshPermissionsChecklist()
-    }
-
-    override fun onStop() {
-        super.onStop()
-        authStateListener?.let { listener ->
-            if (FirebaseConfig.isConfigured(this)) {
-                FirebaseAuth.getInstance().removeAuthStateListener(listener)
-            }
-        }
-        authStateListener = null
     }
 
     override fun onDestroy() {
@@ -116,15 +107,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
-        binding.emailSignInButton.setOnClickListener { signInWithEmail() }
-        binding.googleSignInButton.setOnClickListener { signInWithGoogle() }
+        binding.connectButton.setOnClickListener { openHangViduPairingPage() }
+        binding.pasteCodeButton.setOnClickListener { showPastePairingCodeDialog() }
         binding.resyncTokenButton.setOnClickListener {
-            showAuthFeedback(null)
+            showPairingFeedback(null)
             lifecycleScope.launch {
                 TokenSyncManager.syncCurrentToken(applicationContext)
             }
         }
-        binding.signOutButton.setOnClickListener { signOut() }
+        binding.disconnectButton.setOnClickListener { disconnectPhone() }
 
         binding.notificationPermButton.setOnClickListener { requestOrOpenNotificationSettings() }
         binding.fullScreenPermButton.setOnClickListener { openFullScreenIntentSettings() }
@@ -152,7 +143,7 @@ class MainActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     TokenSyncManager.state.collect { syncState ->
-                        renderTokenSyncState(syncState)
+                        renderConnectionState(syncState)
                     }
                 }
                 launch {
@@ -165,37 +156,58 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun refreshFirebaseAndAuthUi() {
+    private fun refreshFirebaseBanner() {
         val firebaseReady = FirebaseConfig.isConfigured(this)
         binding.firebaseMissingCard.visibility = if (firebaseReady) View.GONE else View.VISIBLE
-
         if (!firebaseReady) {
-            binding.signedOutContainer.visibility = View.VISIBLE
-            binding.signedInContainer.visibility = View.GONE
-            binding.emailSignInButton.isEnabled = false
-            binding.googleSignInButton.isEnabled = false
-            return
-        }
-
-        val user = FirebaseAuth.getInstance().currentUser
-        if (user == null) {
-            binding.signedOutContainer.visibility = View.VISIBLE
-            binding.signedInContainer.visibility = View.GONE
-            binding.emailSignInButton.isEnabled = true
-            binding.googleSignInButton.isEnabled = true
+            binding.connectButton.isEnabled = false
+            binding.pasteCodeButton.isEnabled = false
         } else {
-            binding.signedOutContainer.visibility = View.GONE
-            binding.signedInContainer.visibility = View.VISIBLE
-            val label = user.email?.takeIf { it.isNotBlank() }
-                ?: user.displayName?.takeIf { it.isNotBlank() }
-                ?: user.uid
-            binding.signedInAccountText.text = label
-            renderTokenSyncState(TokenSyncManager.state.value)
+            val status = TokenSyncManager.state.value.status
+            val busy = status == SyncStatus.PAIRING || status == SyncStatus.SYNCING
+            binding.connectButton.isEnabled = !busy
+            binding.pasteCodeButton.isEnabled = !busy
         }
     }
 
-    private fun renderTokenSyncState(state: TokenSyncState) {
-        val tokenSuffix = state.fcmToken?.takeLast(8)?.let { " (…$it)" }.orEmpty()
+    private fun renderConnectionState(state: TokenSyncState) {
+        val firebaseReady = FirebaseConfig.isConfigured(this)
+        val isBusy = state.status == SyncStatus.PAIRING || state.status == SyncStatus.SYNCING
+
+        if (!state.isPaired) {
+            binding.unpairedContainer.visibility = View.VISIBLE
+            binding.pairedContainer.visibility = View.GONE
+            binding.connectButton.isEnabled = firebaseReady && !isBusy
+            binding.pasteCodeButton.isEnabled = firebaseReady && !isBusy
+
+            when {
+                state.status == SyncStatus.PAIRING -> {
+                    showPairingFeedback("Connecting this phone to HangVidU…", isError = false)
+                }
+
+                !state.errorMessage.isNullOrBlank() -> {
+                    showPairingFeedback(state.errorMessage, isError = true)
+                }
+
+                else -> {
+                    showPairingFeedback(null)
+                }
+            }
+            return
+        }
+
+        binding.unpairedContainer.visibility = View.GONE
+        binding.pairedContainer.visibility = View.VISIBLE
+        binding.resyncTokenButton.isEnabled = firebaseReady && !isBusy
+        binding.disconnectButton.isEnabled = !isBusy
+
+        val accountLabel = state.accountLabel?.trim().orEmpty()
+        binding.connectedAccountText.text = if (accountLabel.isNotEmpty()) {
+            "Connected as $accountLabel"
+        } else {
+            "Connected to HangVidU"
+        }
+
         val timeText = if (state.lastSyncedAtMs > 0L) {
             DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(state.lastSyncedAtMs))
         } else {
@@ -203,135 +215,144 @@ class MainActivity : AppCompatActivity() {
         }
 
         when (state.status) {
-            SyncStatus.IDLE -> {
-                binding.tokenSyncStatusText.text = "Push token not synced yet"
-                binding.tokenSyncStatusText.setTextColor(
-                    ContextCompat.getColor(this, R.color.status_warn_fg)
-                )
-            }
-
-            SyncStatus.SYNCING -> {
-                binding.tokenSyncStatusText.text = "Syncing FCM token with HangVidU…"
-                binding.tokenSyncStatusText.setTextColor(
+            SyncStatus.PAIRING, SyncStatus.SYNCING -> {
+                binding.connectionStatusText.text = "Checking connection…"
+                binding.connectionStatusText.setTextColor(
                     ContextCompat.getColor(this, R.color.brand_primary)
                 )
+                showPairingFeedback(null)
             }
 
-            SyncStatus.SYNCED -> {
-                val syncedAt = timeText?.let { " at $it" }.orEmpty()
-                binding.tokenSyncStatusText.text = "Registered for native calls$syncedAt$tokenSuffix"
-                binding.tokenSyncStatusText.setTextColor(
+            SyncStatus.CONNECTED -> {
+                val syncedSuffix = timeText?.let { " (checked $it)" }.orEmpty()
+                binding.connectionStatusText.text = "Ready for incoming calls$syncedSuffix"
+                binding.connectionStatusText.setTextColor(
                     ContextCompat.getColor(this, R.color.status_ok_fg)
                 )
+                showPairingFeedback(null)
             }
 
             SyncStatus.ERROR -> {
-                binding.tokenSyncStatusText.text =
-                    "Sync error: ${state.errorMessage ?: "Unknown error"}"
-                binding.tokenSyncStatusText.setTextColor(
+                binding.connectionStatusText.text =
+                    "Connection check failed: ${state.errorMessage ?: "Try Refresh Connection"}"
+                binding.connectionStatusText.setTextColor(
                     ContextCompat.getColor(this, R.color.status_error_fg)
                 )
+                showPairingFeedback(null)
             }
+
+            SyncStatus.UNPAIRED -> Unit
         }
-        binding.resyncTokenButton.isEnabled = state.status != SyncStatus.SYNCING
     }
 
-    private fun signInWithEmail() {
-        val email = binding.emailInput.text?.toString()?.trim().orEmpty()
-        val password = binding.passwordInput.text?.toString().orEmpty()
-        if (email.isEmpty() || password.isEmpty()) {
-            showAuthFeedback("Enter both email and password.", isError = true)
-            return
+    private fun openHangViduPairingPage() {
+        showPairingFeedback(null)
+        val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(HangViduUrlBuilder.PAIR_RINGER_URL))
+        try {
+            startActivity(viewIntent)
+        } catch (_: ActivityNotFoundException) {
+            showPairingFeedback("No browser found to open hangvidu.com.", isError = true)
+        }
+    }
+
+    private fun showPastePairingCodeDialog() {
+        val input = EditText(this).apply {
+            hint = "Paste code from HangVidU"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            isSingleLine = true
+        }
+        val horizontalMargin = (20 * resources.displayMetrics.density).toInt()
+        val container = FrameLayout(this).apply {
+            setPadding(horizontalMargin, horizontalMargin / 2, horizontalMargin, 0)
+            addView(input)
         }
 
-        setAuthButtonsEnabled(false)
-        showAuthFeedback("Signing in…", isError = false)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Paste pairing code")
+            .setMessage("Copy the code shown in HangVidU and paste it here.")
+            .setView(container)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Connect") { _, _ ->
+                val normalized = PairingDeepLinkParser.normalizePastedInput(input.text?.toString())
+                if (normalized.isNullOrBlank()) {
+                    showPairingFeedback("Please enter the pairing code from HangVidU.", isError = true)
+                } else {
+                    submitPairingCode(normalized)
+                }
+            }
+            .show()
+    }
 
+    private fun handlePairingIntentIfPresent(intent: Intent?): Boolean {
+        val rawUri = intent?.dataString ?: return false
+        val code = PairingDeepLinkParser.extractCodeFromDeepLink(rawUri) ?: return false
+        // Clear data so screen rotation or activity recreation never re-submits a one-time code.
+        intent.data = null
+        submitPairingCode(code)
+        return true
+    }
+
+    private fun submitPairingCode(code: String) {
+        hasTriggeredInitialSync = true
         lifecycleScope.launch {
-            try {
-                FirebaseAuth.getInstance().signInWithEmailAndPassword(email, password).await()
-                binding.passwordInput.text?.clear()
-                showAuthFeedback(null)
-                refreshFirebaseAndAuthUi()
-                TokenSyncManager.syncCurrentToken(applicationContext)
-            } catch (e: Exception) {
-                showAuthFeedback(e.message ?: "Email sign-in failed.", isError = true)
-                setAuthButtonsEnabled(true)
+            when (val result = TokenSyncManager.completePairing(applicationContext, code)) {
+                is PushTokenApiResult.PairingSuccess -> {
+                    val label = result.accountLabel?.takeIf { it.isNotBlank() }
+                    val msg = if (label != null) {
+                        "Connected as $label!"
+                    } else {
+                        "Connected to HangVidU!"
+                    }
+                    showPairingFeedback(msg, isError = false)
+                }
+
+                is PushTokenApiResult.Error -> {
+                    showPairingFeedback(result.message, isError = true)
+                }
+
+                else -> Unit
             }
         }
     }
 
-    private fun signInWithGoogle() {
-        setAuthButtonsEnabled(false)
-        showAuthFeedback("Opening Google Sign-In…", isError = false)
-
-        lifecycleScope.launch {
-            when (val result = GoogleSignInHelper.signIn(this@MainActivity)) {
-                GoogleSignInResult.Success -> {
-                    showAuthFeedback(null)
-                    refreshFirebaseAndAuthUi()
-                    TokenSyncManager.syncCurrentToken(applicationContext)
-                }
-
-                GoogleSignInResult.Cancelled -> {
-                    showAuthFeedback("Google Sign-In cancelled.", isError = false)
-                    setAuthButtonsEnabled(true)
-                }
-
-                is GoogleSignInResult.Error -> {
-                    showAuthFeedback(result.message, isError = true)
-                    setAuthButtonsEnabled(true)
-                }
-            }
-        }
-    }
-
-    private fun signOut() {
-        binding.signOutButton.isEnabled = false
+    private fun disconnectPhone() {
+        binding.disconnectButton.isEnabled = false
         binding.resyncTokenButton.isEnabled = false
-        showAuthFeedback("Removing push token and signing out…", isError = false)
+        showPairingFeedback("Disconnecting…", isError = false)
 
         lifecycleScope.launch {
-            val warning = TokenSyncManager.signOutAndRemoveToken(applicationContext)
-            binding.signOutButton.isEnabled = true
-            binding.resyncTokenButton.isEnabled = true
-            refreshFirebaseAndAuthUi()
+            val warning = TokenSyncManager.disconnect(applicationContext)
             if (warning != null) {
-                showAuthFeedback(warning, isError = true)
+                showPairingFeedback(warning, isError = true)
             } else {
-                showAuthFeedback("Signed out and unregistered device.", isError = false)
+                showPairingFeedback("Disconnected. Tap Connect to HangVidU anytime to reconnect.", isError = false)
             }
         }
     }
 
-    private fun setAuthButtonsEnabled(enabled: Boolean) {
-        binding.emailSignInButton.isEnabled = enabled
-        binding.googleSignInButton.isEnabled = enabled
-    }
-
-    private fun showAuthFeedback(message: String?, isError: Boolean = false) {
+    private fun showPairingFeedback(message: String?, isError: Boolean = false) {
         if (message.isNullOrBlank()) {
-            binding.authFeedbackText.visibility = View.GONE
+            binding.pairingFeedbackText.visibility = View.GONE
             return
         }
-        binding.authFeedbackText.visibility = View.VISIBLE
-        binding.authFeedbackText.text = message
+        binding.pairingFeedbackText.visibility = View.VISIBLE
+        binding.pairingFeedbackText.text = message
         val colorRes = if (isError) R.color.status_error_fg else R.color.brand_primary
-        binding.authFeedbackText.setTextColor(ContextCompat.getColor(this, colorRes))
+        binding.pairingFeedbackText.setTextColor(ContextCompat.getColor(this, colorRes))
     }
 
     private fun refreshPermissionsChecklist() {
         // 1. Notifications
         val notifGranted = isNotificationPermissionGranted()
         binding.notificationPermStatus.text = if (notifGranted) {
-            "Granted"
+            "Allowed"
         } else {
-            "Required to show incoming and missed calls"
+            "Needed to show incoming calls"
         }
         binding.notificationPermStatus.setTextColor(
             ContextCompat.getColor(this, if (notifGranted) R.color.status_ok_fg else R.color.status_warn_fg)
         )
-        binding.notificationPermButton.text = if (notifGranted) "Settings" else "Grant"
+        binding.notificationPermButton.text = if (notifGranted) "Done" else "Allow"
 
         // 2. Full-screen intent (Android 14+)
         val notificationManager = getSystemService(NotificationManager::class.java)
@@ -343,25 +364,25 @@ class MainActivity : AppCompatActivity() {
         binding.fullScreenPermStatus.text = if (fullScreenGranted) {
             "Allowed"
         } else {
-            "Turn on so calls wake the lock screen"
+            "Turn on so calls wake up your phone"
         }
         binding.fullScreenPermStatus.setTextColor(
             ContextCompat.getColor(this, if (fullScreenGranted) R.color.status_ok_fg else R.color.status_warn_fg)
         )
-        binding.fullScreenPermButton.text = if (fullScreenGranted) "Settings" else "Enable"
+        binding.fullScreenPermButton.text = if (fullScreenGranted) "Done" else "Turn On"
 
         // 3. Battery optimization exemption
         val powerManager = getSystemService(PowerManager::class.java)
         val batteryExempt = powerManager?.isIgnoringBatteryOptimizations(packageName) == true
         binding.batteryPermStatus.text = if (batteryExempt) {
-            "Unrestricted"
+            "Allowed"
         } else {
-            "Recommended so FCM rings immediately in Doze"
+            "Recommended so calls ring right away"
         }
         binding.batteryPermStatus.setTextColor(
             ContextCompat.getColor(this, if (batteryExempt) R.color.status_ok_fg else R.color.status_warn_fg)
         )
-        binding.batteryPermButton.text = if (batteryExempt) "Settings" else "Allow"
+        binding.batteryPermButton.text = if (batteryExempt) "Done" else "Allow"
     }
 
     private fun isNotificationPermissionGranted(): Boolean {
@@ -440,12 +461,12 @@ class MainActivity : AppCompatActivity() {
             override fun onTick(millisUntilFinished: Long) {
                 val seconds = ((millisUntilFinished + 999L) / 1_000L).coerceAtLeast(1L)
                 binding.testRingStatusText.text =
-                    "Ringing in ${seconds}s — lock your screen now to test lock-screen alerts…"
+                    "Ringing in ${seconds}s — lock your screen now…"
             }
 
             override fun onFinish() {
                 delayedTestTimer = null
-                binding.testRingDelayedButton.text = "Test in 5s (Lock phone to test lock screen)"
+                binding.testRingDelayedButton.text = "Test on Lock Screen (5s delay)"
                 binding.testRingStatusText.visibility = View.GONE
                 triggerLocalTestCall(launchActivityNow = false)
             }
@@ -455,7 +476,7 @@ class MainActivity : AppCompatActivity() {
     private fun cancelDelayedTest() {
         delayedTestTimer?.cancel()
         delayedTestTimer = null
-        binding.testRingDelayedButton.text = "Test in 5s (Lock phone to test lock screen)"
+        binding.testRingDelayedButton.text = "Test on Lock Screen (5s delay)"
         binding.testRingStatusText.visibility = View.GONE
     }
 
@@ -482,7 +503,7 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) {
             binding.testRingStatusText.visibility = View.VISIBLE
             binding.testRingStatusText.text =
-                "Could not start ringer service: ${e.message}. Allow Notifications and Unrestricted Battery above."
+                "Could not start ringtone: ${e.message}. Allow Notifications and Background Battery above."
         }
     }
 }

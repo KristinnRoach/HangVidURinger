@@ -17,6 +17,13 @@ data class DeviceInfo(
 )
 
 sealed class PushTokenApiResult {
+    data class PairingSuccess(
+        val deviceId: String,
+        val deviceSecret: String,
+        val tokenId: String?,
+        val accountLabel: String?,
+    ) : PushTokenApiResult()
+
     data class RegisterSuccess(val tokenId: String?) : PushTokenApiResult()
     data object RemoveSuccess : PushTokenApiResult()
     data class Error(val message: String, val httpStatus: Int? = null) : PushTokenApiResult()
@@ -29,8 +36,44 @@ class PushTokenApiClient(
 ) {
     private val normalizedBaseUrl = baseUrl.trimEnd('/')
 
+    fun completeNativePushPairing(
+        code: String,
+        fcmToken: String,
+        deviceInfo: DeviceInfo,
+    ): PushTokenApiResult {
+        val payload = mapOf(
+            "code" to code,
+            "token" to fcmToken,
+            "platform" to "android",
+            "deviceInfo" to mapOf(
+                "model" to deviceInfo.model,
+                "osVersion" to deviceInfo.osVersion,
+                "appVersion" to deviceInfo.appVersion,
+            ),
+        )
+        return executePost(
+            endpoint = "completeNativePushPairing",
+            authorizationHeader = null,
+            jsonBody = gson.toJson(payload),
+        ) { bodyJson ->
+            val deviceId = bodyJson?.getStringOrNull("deviceId")
+            val deviceSecret = bodyJson?.getStringOrNull("deviceSecret")
+            if (deviceId.isNullOrBlank() || deviceSecret.isNullOrBlank()) {
+                PushTokenApiResult.Error("Server did not return device credentials.")
+            } else {
+                PushTokenApiResult.PairingSuccess(
+                    deviceId = deviceId,
+                    deviceSecret = deviceSecret,
+                    tokenId = bodyJson.getStringOrNull("tokenId"),
+                    accountLabel = bodyJson.getStringOrNull("accountLabel"),
+                )
+            }
+        }
+    }
+
     fun registerNativePushToken(
-        firebaseIdToken: String,
+        deviceId: String,
+        deviceSecret: String,
         fcmToken: String,
         deviceInfo: DeviceInfo,
     ): PushTokenApiResult {
@@ -45,24 +88,26 @@ class PushTokenApiClient(
         )
         return executePost(
             endpoint = "registerNativePushToken",
-            firebaseIdToken = firebaseIdToken,
+            authorizationHeader = deviceAuthHeader(deviceId, deviceSecret),
             jsonBody = gson.toJson(payload),
         ) { bodyJson ->
-            val tokenId = bodyJson?.get("tokenId")
-                ?.takeIf { !it.isJsonNull }
-                ?.asString
-            PushTokenApiResult.RegisterSuccess(tokenId = tokenId)
+            PushTokenApiResult.RegisterSuccess(tokenId = bodyJson?.getStringOrNull("tokenId"))
         }
     }
 
     fun removeNativePushToken(
-        firebaseIdToken: String,
-        fcmToken: String,
+        deviceId: String,
+        deviceSecret: String,
+        fcmToken: String?,
     ): PushTokenApiResult {
-        val payload = mapOf("token" to fcmToken)
+        val payload = if (!fcmToken.isNullOrBlank()) {
+            mapOf("token" to fcmToken)
+        } else {
+            emptyMap()
+        }
         return executePost(
             endpoint = "removeNativePushToken",
-            firebaseIdToken = firebaseIdToken,
+            authorizationHeader = deviceAuthHeader(deviceId, deviceSecret),
             jsonBody = gson.toJson(payload),
         ) {
             PushTokenApiResult.RemoveSuccess
@@ -71,19 +116,21 @@ class PushTokenApiClient(
 
     private fun executePost(
         endpoint: String,
-        firebaseIdToken: String,
+        authorizationHeader: String?,
         jsonBody: String,
         onSuccess: (JsonObject?) -> PushTokenApiResult,
     ): PushTokenApiResult {
-        val request = Request.Builder()
+        val requestBuilder = Request.Builder()
             .url("$normalizedBaseUrl/$endpoint")
-            .header("Authorization", "Bearer $firebaseIdToken")
             .header("Content-Type", "application/json")
             .post(jsonBody.toRequestBody(JSON_MEDIA_TYPE))
-            .build()
+
+        if (!authorizationHeader.isNullOrBlank()) {
+            requestBuilder.header("Authorization", authorizationHeader)
+        }
 
         return try {
-            httpClient.newCall(request).execute().use { response ->
+            httpClient.newCall(requestBuilder.build()).execute().use { response ->
                 val rawBody = response.body?.string().orEmpty()
                 val parsedJson = parseJsonObjectOrNull(rawBody)
 
@@ -91,7 +138,7 @@ class PushTokenApiClient(
                     val errorDetail = extractErrorMessage(parsedJson)
                         ?: rawBody.take(200).ifBlank { "HTTP ${response.code}" }
                     return PushTokenApiResult.Error(
-                        message = "Request failed (${response.code}): $errorDetail",
+                        message = errorDetail,
                         httpStatus = response.code,
                     )
                 }
@@ -129,14 +176,23 @@ class PushTokenApiClient(
         val errorElem = json.get("error") ?: json.get("message") ?: return null
         return when {
             errorElem.isJsonPrimitive -> errorElem.asString
-            errorElem.isJsonObject -> errorElem.asJsonObject.get("message")?.asString
+            errorElem.isJsonObject -> errorElem.asJsonObject.getStringOrNull("message")
             else -> null
         }
+    }
+
+    private fun JsonObject.getStringOrNull(key: String): String? {
+        val elem = get(key) ?: return null
+        if (elem.isJsonNull || !elem.isJsonPrimitive) return null
+        return elem.asString.trim().takeIf { it.isNotEmpty() }
     }
 
     companion object {
         const val DEFAULT_BASE_URL = "https://europe-west1-vidu-aae11.cloudfunctions.net"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+        fun deviceAuthHeader(deviceId: String, deviceSecret: String): String =
+            "Device $deviceId.$deviceSecret"
 
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)

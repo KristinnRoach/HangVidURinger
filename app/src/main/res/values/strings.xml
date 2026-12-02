@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">HangVidU Ringer</string>
-    <string name="app_subtitle">Native call ringer companion for hangvidu.com</string>
+    <string name="app_subtitle">Rings your phone for incoming HangVidU calls</string>
     <string name="incoming_call_header">HangVidU Call</string>
     <string name="answer">Answer</string>
     <string name="decline">Decline</string>
-    <string name="firebase_missing_title">Firebase not configured yet</string>
-    <string name="firebase_missing_body">Add app/google-services.json for Firebase project vidu-aae11 (package com.hangvidu.ringer) and rebuild to enable sign-in and push token sync. You can already test ringtone and permissions below.</string>
+    <string name="firebase_missing_title">Push notifications not configured</string>
+    <string name="firebase_missing_body">This build is missing app/google-services.json for Firebase project vidu-aae11. Add it and rebuild to enable live calls. You can still test the ringtone and permissions below.</string>
 </resources>

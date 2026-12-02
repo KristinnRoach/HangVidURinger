@@ -30,7 +30,7 @@
             android:textAppearance="?attr/textAppearanceBodyMedium"
             android:textColor="?attr/colorOnSurfaceVariant" />
 
-        <!-- Firebase Setup Banner (shown when google-services.json is missing) -->
+        <!-- Firebase Setup Banner (shown only if built without google-services.json) -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/firebaseMissingCard"
             android:layout_width="match_parent"
@@ -66,7 +66,7 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Account & Push Registration Card -->
+        <!-- Step 1: HangVidU Connection Card -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -85,87 +85,69 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Account &amp; Push Registration"
+                    android:text="1. Connect to HangVidU"
                     android:textAppearance="?attr/textAppearanceTitleMedium"
                     android:textStyle="bold" />
 
-                <!-- Signed-out section -->
+                <!-- Unpaired section -->
                 <LinearLayout
-                    android:id="@+id/signedOutContainer"
+                    android:id="@+id/unpairedContainer"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginTop="10dp"
                     android:orientation="vertical">
 
-                    <com.google.android.material.textfield.TextInputLayout
+                    <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:hint="Email">
-
-                        <com.google.android.material.textfield.TextInputEditText
-                            android:id="@+id/emailInput"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:autofillHints="emailAddress"
-                            android:inputType="textEmailAddress" />
-                    </com.google.android.material.textfield.TextInputLayout>
-
-                    <com.google.android.material.textfield.TextInputLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:hint="Password"
-                        app:endIconMode="password_toggle">
-
-                        <com.google.android.material.textfield.TextInputEditText
-                            android:id="@+id/passwordInput"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:autofillHints="password"
-                            android:inputType="textPassword" />
-                    </com.google.android.material.textfield.TextInputLayout>
+                        android:text="Tap below to open HangVidU and connect this phone so it rings for incoming calls."
+                        android:textAppearance="?attr/textAppearanceBodyMedium"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <com.google.android.material.button.MaterialButton
-                        android:id="@+id/emailSignInButton"
+                        android:id="@+id/connectButton"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:text="Sign in with Email" />
+                        android:layout_height="56dp"
+                        android:layout_marginTop="14dp"
+                        android:text="Connect to HangVidU"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
 
                     <com.google.android.material.button.MaterialButton
-                        android:id="@+id/googleSignInButton"
-                        style="?attr/materialButtonOutlinedStyle"
-                        android:layout_width="match_parent"
+                        android:id="@+id/pasteCodeButton"
+                        style="?attr/borderlessButtonStyle"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="Sign in with Google" />
+                        android:layout_gravity="center_horizontal"
+                        android:layout_marginTop="4dp"
+                        android:text="Paste pairing code instead" />
                 </LinearLayout>
 
-                <!-- Signed-in section -->
+                <!-- Paired section -->
                 <LinearLayout
-                    android:id="@+id/signedInContainer"
+                    android:id="@+id/pairedContainer"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginTop="10dp"
                     android:orientation="vertical"
                     android:visibility="gone"
                     tools:visibility="visible">
 
                     <TextView
-                        android:id="@+id/signedInAccountText"
+                        android:id="@+id/connectedAccountText"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:textAppearance="?attr/textAppearanceBodyLarge"
+                        android:textAppearance="?attr/textAppearanceTitleMedium"
                         android:textStyle="bold"
-                        tools:text="alice@example.com" />
+                        tools:text="Connected as Mom" />
 
                     <TextView
-                        android:id="@+id/tokenSyncStatusText"
+                        android:id="@+id/connectionStatusText"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="4dp"
                         android:textAppearance="?attr/textAppearanceBodyMedium"
-                        tools:text="Push token synced (…abcd1234)" />
+                        tools:text="Ready for incoming calls" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -175,34 +157,35 @@
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/resyncTokenButton"
+                            style="?attr/materialButtonOutlinedStyle"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_marginEnd="8dp"
                             android:layout_weight="1"
-                            android:text="Re-sync Token" />
+                            android:text="Refresh Connection" />
 
                         <com.google.android.material.button.MaterialButton
-                            android:id="@+id/signOutButton"
+                            android:id="@+id/disconnectButton"
                             style="?attr/materialButtonOutlinedStyle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Sign Out" />
+                            android:text="Disconnect" />
                     </LinearLayout>
                 </LinearLayout>
 
                 <TextView
-                    android:id="@+id/authFeedbackText"
+                    android:id="@+id/pairingFeedbackText"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:visibility="gone"
-                    tools:text="Error message here"
+                    tools:text="Connecting to HangVidU…"
                     tools:visibility="visible" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Permissions & Reliability Checklist Card -->
+        <!-- Step 2: Phone Permissions Card -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -221,7 +204,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Permissions &amp; Reliability"
+                    android:text="2. Phone Permissions"
                     android:textAppearance="?attr/textAppearanceTitleMedium"
                     android:textStyle="bold" />
 
@@ -251,7 +234,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:textAppearance="?attr/textAppearanceBodySmall"
-                            tools:text="Granted" />
+                            tools:text="Allowed" />
                     </LinearLayout>
 
                     <com.google.android.material.button.MaterialButton
@@ -259,7 +242,7 @@
                         style="?attr/materialButtonOutlinedStyle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Grant" />
+                        android:text="Allow" />
                 </LinearLayout>
 
                 <!-- Row 2: Full-screen call alerts -->
@@ -279,7 +262,7 @@
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="Full-screen call alerts"
+                            android:text="Ring on lock screen"
                             android:textAppearance="?attr/textAppearanceBodyLarge"
                             android:textStyle="bold" />
 
@@ -288,7 +271,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:textAppearance="?attr/textAppearanceBodySmall"
-                            tools:text="Needs approval in Settings" />
+                            tools:text="Turn on so calls wake up your phone" />
                     </LinearLayout>
 
                     <com.google.android.material.button.MaterialButton
@@ -296,7 +279,7 @@
                         style="?attr/materialButtonOutlinedStyle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Settings" />
+                        android:text="Turn On" />
                 </LinearLayout>
 
                 <!-- Row 3: Battery optimization -->
@@ -316,7 +299,7 @@
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="Unrestricted background battery"
+                            android:text="Keep running in background"
                             android:textAppearance="?attr/textAppearanceBodyLarge"
                             android:textStyle="bold" />
 
@@ -325,7 +308,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:textAppearance="?attr/textAppearanceBodySmall"
-                            tools:text="Recommended for instant ringing" />
+                            tools:text="Recommended so calls ring right away" />
                     </LinearLayout>
 
                     <com.google.android.material.button.MaterialButton
@@ -338,7 +321,7 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Local Ringtone Test Card -->
+        <!-- Step 3: Local Ringtone Test Card -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -358,7 +341,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Local Ringtone Test"
+                    android:text="3. Test Ringtone"
                     android:textAppearance="?attr/textAppearanceTitleMedium"
                     android:textStyle="bold" />
 
@@ -366,7 +349,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="Triggers the exact incoming-call foreground service, CallStyle notification, looping ringtone, and lock-screen UI."
+                    android:text="Play a test call right now or after 5 seconds to check how it rings on your lock screen."
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -383,7 +366,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="Test in 5s (Lock phone to test lock screen)" />
+                    android:text="Test on Lock Screen (5s delay)" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/stopRingButton"

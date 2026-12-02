@@ -2,73 +2,31 @@
 
 Minimal native Android companion ringer for [HangVidU](https://hangvidu.com).
 
-Web Push cannot reliably loop a native phone ringtone on Android. This app receives high-priority data-only FCM call pushes from HangVidU (`vidu-aae11`), rings with the phone's default looping ringtone and vibration (including on the lock screen), and opens HangVidU in your browser or installed PWA when you answer.
+Web Push cannot reliably loop a native phone ringtone on Android. This app pairs with your HangVidU account in one tap from the browser (no passwords, Google Sign-In, or App Check required), receives high-priority data-only FCM call pushes, rings with the phone's default looping ringtone and vibration (including on the lock screen), and opens HangVidU when you answer.
 
 ## Features
 
-- **Firebase Auth + FCM token sync:** Email/Password and Google Sign-In (Credential Manager), automatic token registration to `registerNativePushToken` on sign-in, app start, and token refresh, plus `removeNativePushToken` before sign-out.
+- **One-tap web pairing:** Opens `https://hangvidu.com/?pairRinger=1`, receives `hangviduringer://pair?code=...` (with a paste-code fallback), registers the FCM token via `completeNativePushPairing`, and stores device credentials locally.
+- **Background token sync & disconnect:** Keeps the FCM token registered using `Authorization: Device <deviceId>.<deviceSecret>` on app start and token refresh, automatically resets if revoked (`401`), and unregisters on Disconnect.
 - **Native ringing & lock-screen call UI:** `phoneCall` foreground service, `NotificationCompat.CallStyle.forIncomingCall` notification with full-screen intent, looping `TYPE_RINGTONE` audio + vibration, 40-second safety timeout, and full-screen Answer/Decline controls (`IncomingCallActivity`).
 - **Missed call handling:** Immediately stops active ringing on `missed_call` FCM and shows a missed-call notification linking back to the HangVidU conversation.
-- **Setup checklist & local ringtone test:** Direct buttons for Notifications (`POST_NOTIFICATIONS`), Full-screen call alerts (`canUseFullScreenIntent`), Battery optimization exemption, and immediate or 5-second delayed local ringtone testing.
+- **Simple setup checklist & local ringtone test:** Direct buttons for Notifications, Ring on lock screen (`canUseFullScreenIntent`), Background battery, and immediate or 5-second lock-screen ringtone tests.
 
-## Firebase Setup (`vidu-aae11`)
+## Developer Setup
 
-The project builds out of the box without `app/google-services.json` (you can install it and use **Test Ringtone** immediately). To enable sign-in and live FCM calls:
+Only Firebase Cloud Messaging (`app/google-services.json` from Firebase project `vidu-aae11` for package `com.hangvidu.ringer`) is needed — no Firebase Auth, SHA-1 fingerprints, or App Check configuration.
 
-1. Open the Firebase Console for project **`vidu-aae11`**.
-2. Add an Android app with package name **`com.hangvidu.ringer`**.
-3. For Google Sign-In, add your debug signing keystore SHA-1 fingerprint to the Android app in Firebase Console (Project Settings -> Your apps -> Android app -> Add fingerprint). Get your debug SHA-1 with:
-
+1. Place `google-services.json` at `app/google-services.json` (gitignored).
+2. For signed release APKs, create a local gitignored `keystore.properties` pointing to a keystore in `keystore/`:
+   ```properties
+   storeFile=keystore/hangvidu-ringer-release.jks
+   storePassword=...
+   keyAlias=hangvidu-ringer
+   keyPassword=...
+   ```
+3. Build and test:
    ```bash
-   keytool -list -v \
-     -keystore ~/.android/debug.keystore \
-     -alias androiddebugkey \
-     -storepass android \
-     -keypass android
+   ./gradlew testDebugUnitTest assembleDebug assembleRelease
    ```
 
-   *(If `~/.android/debug.keystore` does not exist yet, running `./gradlew assembleDebug` once will generate it automatically.)*
-
-4. Download `google-services.json` and place it at:
-
-   ```text
-   app/google-services.json
-   ```
-
-   (`app/google-services.json` is listed in `.gitignore` and must not be committed.)
-
-5. Rebuild and reinstall the app.
-6. **Firebase App Check (debug builds):** `vidu-aae11` enforces Firebase App Check on Firebase Auth. Debug builds use `DebugAppCheckProviderFactory` (release builds use Play Integrity). After launching the debug build on your device, grab its debug token from logcat:
-
-   ```bash
-   adb logcat | grep DebugAppCheckProvider
-   ```
-
-   Then register that token in **Firebase Console → App Check → Apps → HangVidURinger → Manage debug tokens**.
-
-## Building & Testing
-
-Requires JDK 17 and Android SDK (`platforms;android-35`, `build-tools;35.0.0`). Both `./gradlew` and `settings.gradle.kts` automatically fall back to `/opt/homebrew/share/android-commandlinetools` if `ANDROID_HOME` is not set.
-
-```bash
-./gradlew testDebugUnitTest assembleDebug
-```
-
-The debug APK is written to:
-
-```text
-app/build/outputs/apk/debug/app-debug.apk
-```
-
-## Installing on a Device
-
-Connect your Android phone with USB debugging enabled and run:
-
-```bash
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
-
-After opening the app on your phone:
-1. Grant **Notifications**, enable **Full-screen call alerts** (Android 14+), and allow **Unrestricted background battery**.
-2. Tap **Test in 5s** and lock your phone screen to verify the full-screen lock-screen ringer.
-3. Sign in with your HangVidU account and confirm the status shows **Registered for native calls**.
+The signed shareable APK is written to `app/build/outputs/apk/release/app-release.apk`.

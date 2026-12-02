@@ -6,6 +6,8 @@ build/
 
 # Local environment & secrets
 local.properties
+keystore.properties
+keystore/
 app/google-services.json
 *.jks
 *.keystore
