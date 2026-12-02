@@ -5,6 +5,7 @@ import android.os.Build
 import android.util.Log
 import com.google.firebase.messaging.FirebaseMessaging
 import com.hangvidu.ringer.BuildConfig
+import com.hangvidu.ringer.model.CallPayload
 import com.hangvidu.ringer.net.DeviceInfo
 import com.hangvidu.ringer.net.PushTokenApiClient
 import com.hangvidu.ringer.net.PushTokenApiResult
@@ -272,6 +273,24 @@ object TokenSyncManager {
             }
             Log.w(TAG, "Token sync threw exception", e)
             PushTokenApiResult.Error(message)
+        }
+    }
+
+    /** Tells HangVidU this phone declined the call, so the caller stops ringing. */
+    suspend fun declineCall(context: Context, payload: CallPayload) = withContext(Dispatchers.IO) {
+        val stored = TokenSyncStore(context).read()
+        if (!stored.hasCredentials || payload.roomId.isBlank() || payload.callerId.isBlank()) {
+            return@withContext
+        }
+        val result = apiClient.declineCall(
+            deviceId = stored.deviceId!!,
+            deviceSecret = stored.deviceSecret!!,
+            roomId = payload.roomId,
+            callerId = payload.callerId,
+            callInviteId = payload.callInviteId,
+        )
+        if (result is PushTokenApiResult.Error) {
+            Log.w(TAG, "Could not decline call on HangVidU: ${result.message}")
         }
     }
 

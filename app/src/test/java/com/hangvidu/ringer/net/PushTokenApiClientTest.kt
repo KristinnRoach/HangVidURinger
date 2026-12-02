@@ -207,4 +207,21 @@ class PushTokenApiClientTest {
         assertTrue(result is PushTokenApiResult.Error)
         assertEquals("Invalid token", (result as PushTokenApiResult.Error).message)
     }
+
+    @Test
+    fun declineCallUsesDeviceAuthAndSendsCallIdentity() {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":true,"declined":true}"""))
+
+        assertEquals(
+            PushTokenApiResult.DeclineSuccess,
+            client.declineCall("dev_abc", "sec_xyz", "room-1", "uid-caller", "invite-1"),
+        )
+        val request = server.takeRequest()
+        assertEquals("/declineNativeCall", request.path)
+        assertEquals("Device dev_abc.sec_xyz", request.getHeader("Authorization"))
+        val body = JsonParser.parseString(request.body.readUtf8()).asJsonObject
+        assertEquals("room-1", body.get("roomId").asString)
+        assertEquals("uid-caller", body.get("callerId").asString)
+        assertEquals("invite-1", body.get("callInviteId").asString)
+    }
 }

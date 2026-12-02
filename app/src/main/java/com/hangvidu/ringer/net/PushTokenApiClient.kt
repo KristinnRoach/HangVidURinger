@@ -28,6 +28,7 @@ sealed class PushTokenApiResult {
     ) : PushTokenApiResult()
 
     data object RemoveSuccess : PushTokenApiResult()
+    data object DeclineSuccess : PushTokenApiResult()
     data class Error(val message: String, val httpStatus: Int? = null) : PushTokenApiResult()
 }
 
@@ -116,6 +117,28 @@ class PushTokenApiClient(
             jsonBody = gson.toJson(payload),
         ) {
             PushTokenApiResult.RemoveSuccess
+        }
+    }
+
+    /** Declines the incoming call on HangVidU so the caller stops ringing. */
+    fun declineCall(
+        deviceId: String,
+        deviceSecret: String,
+        roomId: String,
+        callerId: String,
+        callInviteId: String?,
+    ): PushTokenApiResult {
+        val payload = buildMap {
+            put("roomId", roomId)
+            put("callerId", callerId)
+            if (!callInviteId.isNullOrBlank()) put("callInviteId", callInviteId)
+        }
+        return executePost(
+            endpoint = "declineNativeCall",
+            authorizationHeader = deviceAuthHeader(deviceId, deviceSecret),
+            jsonBody = gson.toJson(payload),
+        ) {
+            PushTokenApiResult.DeclineSuccess
         }
     }
 
