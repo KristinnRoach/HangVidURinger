@@ -2,11 +2,24 @@ package com.hangvidu.ringer.model
 
 enum class PushMessageType(val wireValue: String) {
     INCOMING_CALL("incoming_call"),
-    MISSED_CALL("missed_call");
+    MISSED_CALL("missed_call"),
+    STOP_RINGING("stop_ringing");
 
     companion object {
+        private val STOP_RINGING_ALIASES = setOf(
+            "stop_ringing",
+            "call_answered",
+            "call_declined",
+            "call_cancelled",
+            "call_canceled",
+            "call_ended",
+        )
+
         fun fromWireValue(value: String?): PushMessageType? {
             val normalized = value?.trim()?.lowercase() ?: return null
+            if (normalized in STOP_RINGING_ALIASES) {
+                return STOP_RINGING
+            }
             return entries.firstOrNull { it.wireValue == normalized }
         }
     }
@@ -35,6 +48,7 @@ data class CallPayload(
             when (type) {
                 PushMessageType.INCOMING_CALL -> "Incoming call from $displayCallerName"
                 PushMessageType.MISSED_CALL -> "Missed call from $displayCallerName"
+                PushMessageType.STOP_RINGING -> "Call ended"
             }
         }
 
@@ -43,6 +57,7 @@ data class CallPayload(
             when (type) {
                 PushMessageType.INCOMING_CALL -> "Tap to answer"
                 PushMessageType.MISSED_CALL -> "Tap to call back"
+                PushMessageType.STOP_RINGING -> ""
             }
         }
 

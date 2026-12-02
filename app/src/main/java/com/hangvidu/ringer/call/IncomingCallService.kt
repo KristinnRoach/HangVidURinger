@@ -34,7 +34,13 @@ class IncomingCallService : Service() {
     override fun onCreate() {
         super.onCreate()
         CallNotificationChannels.ensureCreated(this)
-        callRinger = CallRinger(this)
+        callRinger = CallRinger(
+            context = this,
+            onExternalCallOrAudioTaken = {
+                Log.i(TAG, "External call/audio detected (e.g. answered in HangVidU); stopping ringer")
+                stopRingingAndSelf()
+            },
+        )
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -158,7 +164,7 @@ class IncomingCallService : Service() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setAutoCancel(false)
-            .setSilent(true)
+            .setDeleteIntent(declinePendingIntent)
             .setStyle(
                 NotificationCompat.CallStyle.forIncomingCall(
                     callerPerson,

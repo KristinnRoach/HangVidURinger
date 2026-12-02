@@ -69,6 +69,11 @@ class HangViduMessagingService : FirebaseMessagingService() {
                 IncomingCallService.stopRinging(applicationContext)
                 postMissedCallNotification(payload)
             }
+
+            PushMessageType.STOP_RINGING -> {
+                Log.i(TAG, "Received stop-ringing signal (room=${payload.roomId})")
+                IncomingCallService.stopRinging(applicationContext)
+            }
         }
     }
 

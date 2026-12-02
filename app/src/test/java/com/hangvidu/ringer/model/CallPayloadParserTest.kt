@@ -68,6 +68,15 @@ class CallPayloadParserTest {
     }
 
     @Test
+    fun parsesStopRingingAliases() {
+        for (wireType in listOf("stop_ringing", "call_answered", "call_declined", "call_cancelled", "call_ended")) {
+            val payload = CallPayloadParser.parse(mapOf("type" to wireType, "roomId" to "room-9"))
+            assertNotNull("Expected $wireType to parse", payload)
+            assertEquals(PushMessageType.STOP_RINGING, payload!!.type)
+        }
+    }
+
+    @Test
     fun returnsNullForUnknownOrMissingType() {
         assertNull(CallPayloadParser.parse(emptyMap()))
         assertNull(CallPayloadParser.parse(mapOf("type" to "chat_message")))
