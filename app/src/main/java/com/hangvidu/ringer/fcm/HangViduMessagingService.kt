@@ -33,7 +33,7 @@ class HangViduMessagingService : FirebaseMessagingService() {
         super.onNewToken(token)
         Log.i(TAG, "FCM token refreshed")
         if (!FirebaseConfig.isConfigured(applicationContext)) return
-        if (!TokenSyncManager.isPaired(applicationContext)) return
+        if (!TokenSyncManager.hasCredentials(applicationContext)) return
 
         serviceScope.launch {
             TokenSyncManager.syncCurrentToken(
@@ -51,8 +51,10 @@ class HangViduMessagingService : FirebaseMessagingService() {
             return
         }
 
-        if (!TokenSyncManager.isPaired(applicationContext)) {
-            Log.i(TAG, "Ignoring FCM push while device is not paired")
+        // Allow both connected and pending devices so a parent who finished pairing in
+        // HangVidU without ever reopening the Ringer app still hears their very first call.
+        if (!TokenSyncManager.hasCredentials(applicationContext)) {
+            Log.i(TAG, "Ignoring FCM push while device has no saved pairing credentials")
             return
         }
 

@@ -3,10 +3,17 @@ package com.hangvidu.ringer.net
 import com.hangvidu.ringer.model.CallPayload
 import com.hangvidu.ringer.model.PushMessageType
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class HangViduUrlBuilderTest {
+
+    @Test
+    fun buildsPairRingerUrlWithSessionId() {
+        assertEquals(
+            "https://hangvidu.com/?pairRinger=sess_abc-123",
+            HangViduUrlBuilder.buildPairRingerUrl("  sess_abc-123  "),
+        )
+    }
 
     @Test
     fun buildsAcceptCallUrlWithAllParamsAndEncodesSpaces() {
@@ -127,38 +134,5 @@ class HangViduUrlBuilderTest {
             "https://hangvidu.com/",
             HangViduUrlBuilder.buildMissedCallUrl(payload),
         )
-    }
-
-    @Test
-    fun extractsPairingCodeFromValidDeepLink() {
-        assertEquals(
-            "abc_123-XYZ",
-            PairingDeepLinkParser.extractCodeFromDeepLink("hangviduringer://pair?code=abc_123-XYZ"),
-        )
-        assertEquals(
-            "encoded+code",
-            PairingDeepLinkParser.extractCodeFromDeepLink(
-                "HANGVIDURINGER://PAIR?foo=bar&code=encoded%2Bcode"
-            ),
-        )
-    }
-
-    @Test
-    fun rejectsInvalidOrBlankPairingDeepLinks() {
-        assertNull(PairingDeepLinkParser.extractCodeFromDeepLink(null))
-        assertNull(PairingDeepLinkParser.extractCodeFromDeepLink("https://hangvidu.com/?code=123"))
-        assertNull(PairingDeepLinkParser.extractCodeFromDeepLink("hangviduringer://other?code=123"))
-        assertNull(PairingDeepLinkParser.extractCodeFromDeepLink("hangviduringer://pair?code="))
-        assertNull(PairingDeepLinkParser.extractCodeFromDeepLink("hangviduringer://pair"))
-    }
-
-    @Test
-    fun normalizesPastedCodeOrFullPairingLink() {
-        assertEquals("raw-code-123", PairingDeepLinkParser.normalizePastedInput("  raw-code-123  "))
-        assertEquals(
-            "link-code-456",
-            PairingDeepLinkParser.normalizePastedInput("hangviduringer://pair?code=link-code-456"),
-        )
-        assertNull(PairingDeepLinkParser.normalizePastedInput("   "))
     }
 }

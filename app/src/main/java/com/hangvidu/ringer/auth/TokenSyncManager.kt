@@ -17,7 +17,8 @@ import kotlinx.coroutines.withContext
 
 enum class SyncStatus {
     UNPAIRED,
-    PAIRING,
+    STARTING_PAIRING,
+    CHECKING_PAIRING,
     SYNCING,
     CONNECTED,
     ERROR,
@@ -25,7 +26,7 @@ enum class SyncStatus {
 
 data class TokenSyncState(
     val status: SyncStatus = SyncStatus.UNPAIRED,
-    val isPaired: Boolean = false,
+    val isConnected: Boolean = false,
     val accountLabel: String? = null,
     val fcmToken: String? = null,
     val tokenId: String? = null,
@@ -40,108 +41,113 @@ object TokenSyncManager {
     private val _state = MutableStateFlow(TokenSyncState())
     val state: StateFlow<TokenSyncState> = _state.asStateFlow()
 
-    fun isPaired(context: Context): Boolean = TokenSyncStore(context).read().isPaired
+    fun hasCredentials(context: Context): Boolean = TokenSyncStore(context).read().hasCredentials
 
     fun loadPersistedState(context: Context) {
         val stored = TokenSyncStore(context).read()
         val status = when {
-            !stored.isPaired -> SyncStatus.UNPAIRED
+            !stored.isConnected -> SyncStatus.UNPAIRED
             !stored.lastError.isNullOrBlank() -> SyncStatus.ERROR
             else -> SyncStatus.CONNECTED
         }
         _state.value = TokenSyncState(
             status = status,
-            isPaired = stored.isPaired,
+            isConnected = stored.isConnected,
             accountLabel = stored.accountLabel,
             fcmToken = stored.fcmToken,
             tokenId = stored.tokenId,
             lastSyncedAtMs = stored.lastSyncedAtMs,
-            errorMessage = stored.lastError,
+            errorMessage = if (stored.isConnected) stored.lastError else null,
         )
     }
 
-    suspend fun completePairing(
-        context: Context,
-        rawCode: String,
-    ): PushTokenApiResult = withContext(Dispatchers.IO) {
+    /**
+     * Generates fresh device credentials, starts a 1-way pairing session on HangVidU,
+     * and persists the credentials locally as pending before opening HangVidU in the browser.
+     */
+    suspend fun startPairing(context: Context): PushTokenApiResult = withContext(Dispatchers.IO) {
         if (!FirebaseConfig.isConfigured(context)) {
             val err = "This build is missing Firebase push setup (google-services.json)."
-            _state.value = _state.value.copy(status = SyncStatus.ERROR, errorMessage = err)
-            return@withContext PushTokenApiResult.Error(err)
-        }
-
-        val trimmedCode = rawCode.trim()
-        if (trimmedCode.isEmpty()) {
-            val err = "Pairing code was empty."
-            _state.value = _state.value.copy(status = SyncStatus.ERROR, errorMessage = err)
+            _state.value = _state.value.copy(status = SyncStatus.UNPAIRED, errorMessage = err)
             return@withContext PushTokenApiResult.Error(err)
         }
 
         val store = TokenSyncStore(context)
         val previous = store.read()
-        _state.value = _state.value.copy(status = SyncStatus.PAIRING, errorMessage = null)
+        _state.value = _state.value.copy(
+            status = SyncStatus.STARTING_PAIRING,
+            errorMessage = null,
+        )
 
         try {
             val fcmToken = FirebaseMessaging.getInstance().token.await()
             if (fcmToken.isBlank()) {
                 val err = "Could not get a push token from Google Play Services."
                 _state.value = _state.value.copy(
-                    status = if (previous.isPaired) SyncStatus.ERROR else SyncStatus.UNPAIRED,
-                    isPaired = previous.isPaired,
+                    status = if (previous.isConnected) SyncStatus.ERROR else SyncStatus.UNPAIRED,
+                    isConnected = previous.isConnected,
                     errorMessage = err,
                 )
                 return@withContext PushTokenApiResult.Error(err)
             }
 
-            when (val result = apiClient.completeNativePushPairing(trimmedCode, fcmToken, buildDeviceInfo())) {
-                is PushTokenApiResult.PairingSuccess -> {
-                    val now = System.currentTimeMillis()
-                    store.savePairing(
-                        deviceId = result.deviceId,
-                        deviceSecret = result.deviceSecret,
-                        accountLabel = result.accountLabel,
+            val deviceId = DeviceCredentialGenerator.generateDeviceId()
+            val deviceSecret = DeviceCredentialGenerator.generateDeviceSecret()
+            val deviceSecretHash = DeviceCredentialGenerator.sha256Hex(deviceSecret)
+
+            when (
+                val result = apiClient.startNativePushPairing(
+                    fcmToken = fcmToken,
+                    deviceId = deviceId,
+                    deviceSecretHash = deviceSecretHash,
+                    deviceInfo = buildDeviceInfo(),
+                )
+            ) {
+                is PushTokenApiResult.StartPairingSuccess -> {
+                    store.savePendingPairing(
+                        deviceId = deviceId,
+                        deviceSecret = deviceSecret,
                         fcmToken = fcmToken,
-                        tokenId = result.tokenId,
-                        syncedAtMs = now,
                     )
                     _state.value = TokenSyncState(
-                        status = SyncStatus.CONNECTED,
-                        isPaired = true,
-                        accountLabel = result.accountLabel,
+                        status = SyncStatus.UNPAIRED,
+                        isConnected = false,
                         fcmToken = fcmToken,
-                        tokenId = result.tokenId,
-                        lastSyncedAtMs = now,
                         errorMessage = null,
                     )
-                    Log.i(TAG, "Paired device ${result.deviceId} (account=${result.accountLabel})")
+                    Log.i(TAG, "Started 1-way pairing session for device $deviceId")
                     result
                 }
 
                 is PushTokenApiResult.Error -> {
-                    val message = friendlyPairingError(result)
                     _state.value = _state.value.copy(
-                        status = if (previous.isPaired) SyncStatus.ERROR else SyncStatus.UNPAIRED,
-                        isPaired = previous.isPaired,
-                        errorMessage = message,
+                        status = if (previous.isConnected) SyncStatus.ERROR else SyncStatus.UNPAIRED,
+                        isConnected = previous.isConnected,
+                        errorMessage = result.message,
                     )
-                    Log.w(TAG, "Pairing failed: ${result.message} (status=${result.httpStatus})")
-                    PushTokenApiResult.Error(message, result.httpStatus)
+                    Log.w(TAG, "startNativePushPairing failed: ${result.message} (status=${result.httpStatus})")
+                    result
                 }
 
                 else -> result
             }
         } catch (e: Exception) {
-            val message = e.message ?: "Could not finish connecting."
+            val message = e.message ?: "Could not start connecting to HangVidU."
             _state.value = _state.value.copy(
-                status = if (previous.isPaired) SyncStatus.ERROR else SyncStatus.UNPAIRED,
-                isPaired = previous.isPaired,
+                status = if (previous.isConnected) SyncStatus.ERROR else SyncStatus.UNPAIRED,
+                isConnected = previous.isConnected,
                 errorMessage = message,
             )
-            Log.w(TAG, "Pairing threw exception", e)
+            Log.w(TAG, "startPairing threw exception", e)
             PushTokenApiResult.Error(message)
         }
     }
 
+    /**
+     * Refreshes FCM token registration for either a connected or pending device credential.
+     * - 200 promotes `pending` -> `connected` and updates `accountLabel`.
+     * - 401 clears local state if previously connected, or keeps UI not-connected if pending.
+     */
     suspend fun syncCurrentToken(
         context: Context,
         explicitFcmToken: String? = null,
@@ -152,14 +158,20 @@ object TokenSyncManager {
 
         val store = TokenSyncStore(context)
         val stored = store.read()
-        if (!stored.isPaired) {
-            _state.value = TokenSyncState(status = SyncStatus.UNPAIRED, isPaired = false)
+        if (!stored.hasCredentials) {
+            _state.value = TokenSyncState(status = SyncStatus.UNPAIRED, isConnected = false)
             return@withContext PushTokenApiResult.Error("Phone is not connected yet.")
         }
 
         val deviceId = stored.deviceId!!
         val deviceSecret = stored.deviceSecret!!
-        _state.value = _state.value.copy(status = SyncStatus.SYNCING, errorMessage = null)
+        val wasConnected = stored.isConnected
+
+        _state.value = _state.value.copy(
+            status = if (wasConnected) SyncStatus.SYNCING else SyncStatus.CHECKING_PAIRING,
+            isConnected = wasConnected,
+            errorMessage = null,
+        )
 
         try {
             val fcmToken = explicitFcmToken?.takeIf { it.isNotBlank() }
@@ -167,8 +179,12 @@ object TokenSyncManager {
 
             if (fcmToken.isBlank()) {
                 val err = "Push token was empty."
-                store.saveError(null, err)
-                _state.value = _state.value.copy(status = SyncStatus.ERROR, errorMessage = err)
+                if (wasConnected) {
+                    store.saveError(null, err)
+                    _state.value = _state.value.copy(status = SyncStatus.ERROR, errorMessage = err)
+                } else {
+                    _state.value = TokenSyncState(status = SyncStatus.UNPAIRED, isConnected = false)
+                }
                 return@withContext PushTokenApiResult.Error(err)
             }
 
@@ -182,37 +198,60 @@ object TokenSyncManager {
             ) {
                 is PushTokenApiResult.RegisterSuccess -> {
                     val now = System.currentTimeMillis()
-                    store.saveSyncSuccess(fcmToken, result.tokenId, now)
+                    val resolvedLabel = result.accountLabel ?: stored.accountLabel
+                    store.saveConnectedSync(
+                        fcmToken = fcmToken,
+                        tokenId = result.tokenId,
+                        accountLabel = resolvedLabel,
+                        syncedAtMs = now,
+                    )
                     _state.value = TokenSyncState(
                         status = SyncStatus.CONNECTED,
-                        isPaired = true,
-                        accountLabel = stored.accountLabel,
+                        isConnected = true,
+                        accountLabel = resolvedLabel,
                         fcmToken = fcmToken,
                         tokenId = result.tokenId,
                         lastSyncedAtMs = now,
                         errorMessage = null,
                     )
-                    Log.i(TAG, "Synced native push token (tokenId=${result.tokenId})")
+                    Log.i(TAG, "Synced native push token (tokenId=${result.tokenId}, account=$resolvedLabel)")
                     result
                 }
 
                 is PushTokenApiResult.Error -> {
                     if (result.httpStatus == 401) {
-                        Log.w(TAG, "Device credential revoked (401); clearing local pairing state")
-                        store.clear()
-                        _state.value = TokenSyncState(
-                            status = SyncStatus.UNPAIRED,
-                            isPaired = false,
-                            errorMessage = "This phone was disconnected. Tap Connect to HangVidU to reconnect.",
-                        )
-                    } else {
+                        if (wasConnected) {
+                            Log.w(TAG, "Connected device credential revoked (401); clearing local state")
+                            store.clear()
+                            _state.value = TokenSyncState(
+                                status = SyncStatus.UNPAIRED,
+                                isConnected = false,
+                                errorMessage = "This phone was disconnected. Tap Connect to HangVidU to reconnect.",
+                            )
+                        } else {
+                            Log.i(TAG, "Pending pairing not confirmed yet (401); staying not connected")
+                            _state.value = TokenSyncState(
+                                status = SyncStatus.UNPAIRED,
+                                isConnected = false,
+                                errorMessage = null,
+                            )
+                        }
+                    } else if (wasConnected) {
                         store.saveError(fcmToken, result.message)
                         _state.value = _state.value.copy(
                             status = SyncStatus.ERROR,
+                            isConnected = true,
                             fcmToken = fcmToken,
                             errorMessage = result.message,
                         )
                         Log.w(TAG, "Failed to sync push token: ${result.message}")
+                    } else {
+                        _state.value = TokenSyncState(
+                            status = SyncStatus.UNPAIRED,
+                            isConnected = false,
+                            errorMessage = null,
+                        )
+                        Log.w(TAG, "Could not check pending pairing: ${result.message}")
                     }
                     result
                 }
@@ -221,23 +260,30 @@ object TokenSyncManager {
             }
         } catch (e: Exception) {
             val message = e.message ?: "Could not refresh connection."
-            store.saveError(explicitFcmToken, message)
-            _state.value = _state.value.copy(status = SyncStatus.ERROR, errorMessage = message)
+            if (wasConnected) {
+                store.saveError(explicitFcmToken, message)
+                _state.value = _state.value.copy(
+                    status = SyncStatus.ERROR,
+                    isConnected = true,
+                    errorMessage = message,
+                )
+            } else {
+                _state.value = TokenSyncState(status = SyncStatus.UNPAIRED, isConnected = false)
+            }
             Log.w(TAG, "Token sync threw exception", e)
             PushTokenApiResult.Error(message)
         }
     }
 
     /**
-     * Unregisters this phone on HangVidU and always clears local pairing state so the user can re-pair.
-     * Returns an optional note if the network call failed.
+     * Unregisters this phone on HangVidU and always clears local credentials so the user can reconnect.
      */
     suspend fun disconnect(context: Context): String? = withContext(Dispatchers.IO) {
         val store = TokenSyncStore(context)
         val stored = store.read()
         var warning: String? = null
 
-        if (stored.isPaired && FirebaseConfig.isConfigured(context)) {
+        if (stored.hasCredentials && FirebaseConfig.isConfigured(context)) {
             val fcmToken = try {
                 FirebaseMessaging.getInstance().token.await()
             } catch (_: Exception) {
@@ -255,7 +301,7 @@ object TokenSyncManager {
         }
 
         store.clear()
-        _state.value = TokenSyncState(status = SyncStatus.UNPAIRED, isPaired = false)
+        _state.value = TokenSyncState(status = SyncStatus.UNPAIRED, isConnected = false)
         warning
     }
 
@@ -264,11 +310,4 @@ object TokenSyncManager {
         osVersion = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
         appVersion = BuildConfig.VERSION_NAME,
     )
-
-    private fun friendlyPairingError(error: PushTokenApiResult.Error): String {
-        return when (error.httpStatus) {
-            400, 404, 410 -> "That pairing code expired or was already used. Tap Connect to HangVidU for a fresh one."
-            else -> error.message
-        }
-    }
 }

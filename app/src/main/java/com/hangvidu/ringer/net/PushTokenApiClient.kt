@@ -17,14 +17,16 @@ data class DeviceInfo(
 )
 
 sealed class PushTokenApiResult {
-    data class PairingSuccess(
-        val deviceId: String,
-        val deviceSecret: String,
+    data class StartPairingSuccess(
+        val sessionId: String,
+        val expiresAt: Long,
+    ) : PushTokenApiResult()
+
+    data class RegisterSuccess(
         val tokenId: String?,
         val accountLabel: String?,
     ) : PushTokenApiResult()
 
-    data class RegisterSuccess(val tokenId: String?) : PushTokenApiResult()
     data object RemoveSuccess : PushTokenApiResult()
     data class Error(val message: String, val httpStatus: Int? = null) : PushTokenApiResult()
 }
@@ -36,15 +38,17 @@ class PushTokenApiClient(
 ) {
     private val normalizedBaseUrl = baseUrl.trimEnd('/')
 
-    fun completeNativePushPairing(
-        code: String,
+    fun startNativePushPairing(
         fcmToken: String,
+        deviceId: String,
+        deviceSecretHash: String,
         deviceInfo: DeviceInfo,
     ): PushTokenApiResult {
         val payload = mapOf(
-            "code" to code,
             "token" to fcmToken,
             "platform" to "android",
+            "deviceId" to deviceId,
+            "deviceSecretHash" to deviceSecretHash,
             "deviceInfo" to mapOf(
                 "model" to deviceInfo.model,
                 "osVersion" to deviceInfo.osVersion,
@@ -52,20 +56,18 @@ class PushTokenApiClient(
             ),
         )
         return executePost(
-            endpoint = "completeNativePushPairing",
+            endpoint = "startNativePushPairing",
             authorizationHeader = null,
             jsonBody = gson.toJson(payload),
         ) { bodyJson ->
-            val deviceId = bodyJson?.getStringOrNull("deviceId")
-            val deviceSecret = bodyJson?.getStringOrNull("deviceSecret")
-            if (deviceId.isNullOrBlank() || deviceSecret.isNullOrBlank()) {
-                PushTokenApiResult.Error("Server did not return device credentials.")
+            val sessionId = bodyJson?.getStringOrNull("sessionId")
+            val expiresAt = bodyJson?.getLongOrNull("expiresAt") ?: 0L
+            if (sessionId.isNullOrBlank()) {
+                PushTokenApiResult.Error("Server did not return a pairing session.")
             } else {
-                PushTokenApiResult.PairingSuccess(
-                    deviceId = deviceId,
-                    deviceSecret = deviceSecret,
-                    tokenId = bodyJson.getStringOrNull("tokenId"),
-                    accountLabel = bodyJson.getStringOrNull("accountLabel"),
+                PushTokenApiResult.StartPairingSuccess(
+                    sessionId = sessionId,
+                    expiresAt = expiresAt,
                 )
             }
         }
@@ -91,7 +93,10 @@ class PushTokenApiClient(
             authorizationHeader = deviceAuthHeader(deviceId, deviceSecret),
             jsonBody = gson.toJson(payload),
         ) { bodyJson ->
-            PushTokenApiResult.RegisterSuccess(tokenId = bodyJson?.getStringOrNull("tokenId"))
+            PushTokenApiResult.RegisterSuccess(
+                tokenId = bodyJson?.getStringOrNull("tokenId"),
+                accountLabel = bodyJson?.getStringOrNull("accountLabel"),
+            )
         }
     }
 
@@ -185,6 +190,16 @@ class PushTokenApiClient(
         val elem = get(key) ?: return null
         if (elem.isJsonNull || !elem.isJsonPrimitive) return null
         return elem.asString.trim().takeIf { it.isNotEmpty() }
+    }
+
+    private fun JsonObject.getLongOrNull(key: String): Long? {
+        val elem = get(key) ?: return null
+        if (elem.isJsonNull || !elem.isJsonPrimitive) return null
+        return try {
+            elem.asLong
+        } catch (_: Exception) {
+            null
+        }
     }
 
     companion object {

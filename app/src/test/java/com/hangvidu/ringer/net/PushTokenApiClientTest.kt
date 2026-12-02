@@ -28,92 +28,73 @@ class PushTokenApiClientTest {
     }
 
     @Test
-    fun completeNativePushPairingSendsExpectedRequestWithoutAuthHeaderAndParsesCredentials() {
+    fun startNativePushPairingSendsExpectedRequestWithoutAuthHeaderAndParsesSession() {
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)
-                .setBody(
-                    """
-                    {
-                      "success": true,
-                      "deviceId": "0123456789abcdef0123456789abcdef",
-                      "deviceSecret": "secret_base64url",
-                      "tokenId": "tok_123",
-                      "accountLabel": "Mom"
-                    }
-                    """.trimIndent()
-                )
+                .setBody("""{"sessionId":"sess_base64url_123","expiresAt":1700000300000}""")
         )
 
-        val result = client.completeNativePushPairing(
-            code = "pair-code-xyz",
+        val result = client.startNativePushPairing(
             fcmToken = "fcm-token-xyz",
+            deviceId = "0123456789abcdef0123456789abcdef",
+            deviceSecretHash = "a".repeat(64),
             deviceInfo = DeviceInfo(
                 model = "Google Pixel 9",
                 osVersion = "Android 15 (API 35)",
-                appVersion = "0.2.0",
+                appVersion = "0.3.0",
             ),
         )
 
         assertEquals(
-            PushTokenApiResult.PairingSuccess(
-                deviceId = "0123456789abcdef0123456789abcdef",
-                deviceSecret = "secret_base64url",
-                tokenId = "tok_123",
-                accountLabel = "Mom",
+            PushTokenApiResult.StartPairingSuccess(
+                sessionId = "sess_base64url_123",
+                expiresAt = 1700000300000L,
             ),
             result,
         )
 
         val recorded = server.takeRequest()
         assertEquals("POST", recorded.method)
-        assertEquals("/completeNativePushPairing", recorded.path)
+        assertEquals("/startNativePushPairing", recorded.path)
         assertNull(recorded.getHeader("Authorization"))
         assertTrue(recorded.getHeader("Content-Type").orEmpty().startsWith("application/json"))
 
         val body = JsonParser.parseString(recorded.body.readUtf8()).asJsonObject
-        assertEquals("pair-code-xyz", body.get("code").asString)
         assertEquals("fcm-token-xyz", body.get("token").asString)
         assertEquals("android", body.get("platform").asString)
+        assertEquals("0123456789abcdef0123456789abcdef", body.get("deviceId").asString)
+        assertEquals("a".repeat(64), body.get("deviceSecretHash").asString)
         val deviceInfo = body.getAsJsonObject("deviceInfo")
         assertEquals("Google Pixel 9", deviceInfo.get("model").asString)
         assertEquals("Android 15 (API 35)", deviceInfo.get("osVersion").asString)
-        assertEquals("0.2.0", deviceInfo.get("appVersion").asString)
+        assertEquals("0.3.0", deviceInfo.get("appVersion").asString)
     }
 
     @Test
-    fun completeNativePushPairingHandlesNullAccountLabel() {
+    fun startNativePushPairingReturnsErrorWhenSessionIdMissing() {
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)
-                .setBody(
-                    """{"success":true,"deviceId":"dev123","deviceSecret":"sec456","tokenId":"tok1","accountLabel":null}"""
-                )
+                .setBody("""{"expiresAt":1700000300000}""")
         )
 
-        val result = client.completeNativePushPairing(
-            code = "code-1",
-            fcmToken = "fcm-1",
-            deviceInfo = DeviceInfo("Pixel", "15", "0.2.0"),
+        val result = client.startNativePushPairing(
+            fcmToken = "fcm-token-xyz",
+            deviceId = "0123456789abcdef0123456789abcdef",
+            deviceSecretHash = "a".repeat(64),
+            deviceInfo = DeviceInfo("Pixel", "15", "0.3.0"),
         )
 
-        assertEquals(
-            PushTokenApiResult.PairingSuccess(
-                deviceId = "dev123",
-                deviceSecret = "sec456",
-                tokenId = "tok1",
-                accountLabel = null,
-            ),
-            result,
-        )
+        assertTrue(result is PushTokenApiResult.Error)
     }
 
     @Test
-    fun registerNativePushTokenUsesDeviceAuthHeaderAndParsesTokenId() {
+    fun registerNativePushTokenUsesDeviceAuthHeaderAndParsesAccountLabel() {
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)
-                .setBody("""{"success":true,"tokenId":"tok_456"}""")
+                .setBody("""{"success":true,"tokenId":"tok_456","accountLabel":"Mom"}""")
         )
 
         val result = client.registerNativePushToken(
@@ -123,11 +104,14 @@ class PushTokenApiClientTest {
             deviceInfo = DeviceInfo(
                 model = "Google Pixel 9",
                 osVersion = "Android 15 (API 35)",
-                appVersion = "0.2.0",
+                appVersion = "0.3.0",
             ),
         )
 
-        assertEquals(PushTokenApiResult.RegisterSuccess(tokenId = "tok_456"), result)
+        assertEquals(
+            PushTokenApiResult.RegisterSuccess(tokenId = "tok_456", accountLabel = "Mom"),
+            result,
+        )
 
         val recorded = server.takeRequest()
         assertEquals("POST", recorded.method)
@@ -138,6 +122,27 @@ class PushTokenApiClientTest {
         val body = JsonParser.parseString(recorded.body.readUtf8()).asJsonObject
         assertEquals("fcm-token-xyz", body.get("token").asString)
         assertEquals("android", body.get("platform").asString)
+    }
+
+    @Test
+    fun registerNativePushTokenHandlesNullAccountLabel() {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"success":true,"tokenId":"tok_456","accountLabel":null}""")
+        )
+
+        val result = client.registerNativePushToken(
+            deviceId = "dev_abc",
+            deviceSecret = "sec_xyz",
+            fcmToken = "fcm-token-xyz",
+            deviceInfo = DeviceInfo("Pixel", "15", "0.3.0"),
+        )
+
+        assertEquals(
+            PushTokenApiResult.RegisterSuccess(tokenId = "tok_456", accountLabel = null),
+            result,
+        )
     }
 
     @Test
@@ -165,24 +170,24 @@ class PushTokenApiClientTest {
     }
 
     @Test
-    fun returns401ErrorWhenDeviceCredentialIsRevoked() {
+    fun returns401ErrorWhenDeviceCredentialIsUnconfirmedOrRevoked() {
         server.enqueue(
             MockResponse()
                 .setResponseCode(401)
-                .setBody("""{"error":"Device credential revoked"}""")
+                .setBody("""{"error":"Unauthorized: Invalid device credential"}""")
         )
 
         val result = client.registerNativePushToken(
             deviceId = "dev_abc",
             deviceSecret = "bad_sec",
             fcmToken = "fcm-token-xyz",
-            deviceInfo = DeviceInfo("Pixel", "15", "0.2.0"),
+            deviceInfo = DeviceInfo("Pixel", "15", "0.3.0"),
         )
 
         assertTrue(result is PushTokenApiResult.Error)
         val error = result as PushTokenApiResult.Error
         assertEquals(401, error.httpStatus)
-        assertEquals("Device credential revoked", error.message)
+        assertEquals("Unauthorized: Invalid device credential", error.message)
     }
 
     @Test

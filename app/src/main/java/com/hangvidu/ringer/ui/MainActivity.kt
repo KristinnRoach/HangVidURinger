@@ -12,10 +12,7 @@ import android.os.Bundle
 import android.os.CountDownTimer
 import android.os.PowerManager
 import android.provider.Settings
-import android.text.InputType
 import android.view.View
-import android.widget.EditText
-import android.widget.FrameLayout
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -26,7 +23,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.hangvidu.ringer.R
 import com.hangvidu.ringer.auth.FirebaseConfig
 import com.hangvidu.ringer.auth.SyncStatus
@@ -38,7 +34,6 @@ import com.hangvidu.ringer.databinding.ActivityMainBinding
 import com.hangvidu.ringer.model.CallPayload
 import com.hangvidu.ringer.model.PushMessageType
 import com.hangvidu.ringer.net.HangViduUrlBuilder
-import com.hangvidu.ringer.net.PairingDeepLinkParser
 import com.hangvidu.ringer.net.PushTokenApiResult
 import kotlinx.coroutines.launch
 import java.text.DateFormat
@@ -47,7 +42,6 @@ import java.util.Date
 class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private var delayedTestTimer: CountDownTimer? = null
-    private var hasTriggeredInitialSync = false
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -72,32 +66,27 @@ class MainActivity : AppCompatActivity() {
         observeState()
         refreshFirebaseBanner()
         refreshPermissionsChecklist()
-
-        val handledDeepLink = handlePairingIntentIfPresent(intent)
-
-        // Automatically sync FCM token on app start when already paired (unless a new pairing link is running).
-        if (!handledDeepLink &&
-            FirebaseConfig.isConfigured(this) &&
-            TokenSyncManager.isPaired(this) &&
-            !hasTriggeredInitialSync
-        ) {
-            hasTriggeredInitialSync = true
-            lifecycleScope.launch {
-                TokenSyncManager.syncCurrentToken(applicationContext)
-            }
-        }
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        handlePairingIntentIfPresent(intent)
     }
 
     override fun onResume() {
         super.onResume()
         refreshFirebaseBanner()
         refreshPermissionsChecklist()
+
+        // Discover connected status (promoting pending -> connected) or refresh token on reopen.
+        val status = TokenSyncManager.state.value.status
+        val isBusy = status == SyncStatus.STARTING_PAIRING ||
+            status == SyncStatus.CHECKING_PAIRING ||
+            status == SyncStatus.SYNCING
+
+        if (!isBusy &&
+            FirebaseConfig.isConfigured(this) &&
+            TokenSyncManager.hasCredentials(this)
+        ) {
+            lifecycleScope.launch {
+                TokenSyncManager.syncCurrentToken(applicationContext)
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -107,8 +96,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
-        binding.connectButton.setOnClickListener { openHangViduPairingPage() }
-        binding.pasteCodeButton.setOnClickListener { showPastePairingCodeDialog() }
+        binding.connectButton.setOnClickListener { startOneWayPairing() }
         binding.resyncTokenButton.setOnClickListener {
             showPairingFeedback(null)
             lifecycleScope.launch {
@@ -161,28 +149,33 @@ class MainActivity : AppCompatActivity() {
         binding.firebaseMissingCard.visibility = if (firebaseReady) View.GONE else View.VISIBLE
         if (!firebaseReady) {
             binding.connectButton.isEnabled = false
-            binding.pasteCodeButton.isEnabled = false
         } else {
             val status = TokenSyncManager.state.value.status
-            val busy = status == SyncStatus.PAIRING || status == SyncStatus.SYNCING
+            val busy = status == SyncStatus.STARTING_PAIRING ||
+                status == SyncStatus.CHECKING_PAIRING ||
+                status == SyncStatus.SYNCING
             binding.connectButton.isEnabled = !busy
-            binding.pasteCodeButton.isEnabled = !busy
         }
     }
 
     private fun renderConnectionState(state: TokenSyncState) {
         val firebaseReady = FirebaseConfig.isConfigured(this)
-        val isBusy = state.status == SyncStatus.PAIRING || state.status == SyncStatus.SYNCING
+        val isBusy = state.status == SyncStatus.STARTING_PAIRING ||
+            state.status == SyncStatus.CHECKING_PAIRING ||
+            state.status == SyncStatus.SYNCING
 
-        if (!state.isPaired) {
+        if (!state.isConnected) {
             binding.unpairedContainer.visibility = View.VISIBLE
             binding.pairedContainer.visibility = View.GONE
             binding.connectButton.isEnabled = firebaseReady && !isBusy
-            binding.pasteCodeButton.isEnabled = firebaseReady && !isBusy
 
             when {
-                state.status == SyncStatus.PAIRING -> {
-                    showPairingFeedback("Connecting this phone to HangVidU…", isError = false)
+                state.status == SyncStatus.STARTING_PAIRING -> {
+                    showPairingFeedback("Opening HangVidU…", isError = false)
+                }
+
+                state.status == SyncStatus.CHECKING_PAIRING -> {
+                    showPairingFeedback("Checking connection…", isError = false)
                 }
 
                 !state.errorMessage.isNullOrBlank() -> {
@@ -215,7 +208,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         when (state.status) {
-            SyncStatus.PAIRING, SyncStatus.SYNCING -> {
+            SyncStatus.STARTING_PAIRING,
+            SyncStatus.CHECKING_PAIRING,
+            SyncStatus.SYNCING,
+            -> {
                 binding.connectionStatusText.text = "Checking connection…"
                 binding.connectionStatusText.setTextColor(
                     ContextCompat.getColor(this, R.color.brand_primary)
@@ -245,65 +241,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun openHangViduPairingPage() {
+    private fun startOneWayPairing() {
         showPairingFeedback(null)
-        val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(HangViduUrlBuilder.PAIR_RINGER_URL))
-        try {
-            startActivity(viewIntent)
-        } catch (_: ActivityNotFoundException) {
-            showPairingFeedback("No browser found to open hangvidu.com.", isError = true)
-        }
-    }
-
-    private fun showPastePairingCodeDialog() {
-        val input = EditText(this).apply {
-            hint = "Paste code from HangVidU"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-            isSingleLine = true
-        }
-        val horizontalMargin = (20 * resources.displayMetrics.density).toInt()
-        val container = FrameLayout(this).apply {
-            setPadding(horizontalMargin, horizontalMargin / 2, horizontalMargin, 0)
-            addView(input)
-        }
-
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Paste pairing code")
-            .setMessage("Copy the code shown in HangVidU and paste it here.")
-            .setView(container)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Connect") { _, _ ->
-                val normalized = PairingDeepLinkParser.normalizePastedInput(input.text?.toString())
-                if (normalized.isNullOrBlank()) {
-                    showPairingFeedback("Please enter the pairing code from HangVidU.", isError = true)
-                } else {
-                    submitPairingCode(normalized)
-                }
-            }
-            .show()
-    }
-
-    private fun handlePairingIntentIfPresent(intent: Intent?): Boolean {
-        val rawUri = intent?.dataString ?: return false
-        val code = PairingDeepLinkParser.extractCodeFromDeepLink(rawUri) ?: return false
-        // Clear data so screen rotation or activity recreation never re-submits a one-time code.
-        intent.data = null
-        submitPairingCode(code)
-        return true
-    }
-
-    private fun submitPairingCode(code: String) {
-        hasTriggeredInitialSync = true
         lifecycleScope.launch {
-            when (val result = TokenSyncManager.completePairing(applicationContext, code)) {
-                is PushTokenApiResult.PairingSuccess -> {
-                    val label = result.accountLabel?.takeIf { it.isNotBlank() }
-                    val msg = if (label != null) {
-                        "Connected as $label!"
-                    } else {
-                        "Connected to HangVidU!"
+            when (val result = TokenSyncManager.startPairing(applicationContext)) {
+                is PushTokenApiResult.StartPairingSuccess -> {
+                    val pairUrl = HangViduUrlBuilder.buildPairRingerUrl(result.sessionId)
+                    val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(pairUrl))
+                    try {
+                        startActivity(viewIntent)
+                    } catch (_: ActivityNotFoundException) {
+                        showPairingFeedback("No browser found to open hangvidu.com.", isError = true)
                     }
-                    showPairingFeedback(msg, isError = false)
                 }
 
                 is PushTokenApiResult.Error -> {
@@ -383,6 +332,10 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.getColor(this, if (batteryExempt) R.color.status_ok_fg else R.color.status_warn_fg)
         )
         binding.batteryPermButton.text = if (batteryExempt) "Done" else "Allow"
+
+        val allPermissionsGranted = notifGranted && fullScreenGranted && batteryExempt
+        binding.permissionsReminderText.visibility =
+            if (allPermissionsGranted) View.GONE else View.VISIBLE
     }
 
     private fun isNotificationPermissionGranted(): Boolean {
