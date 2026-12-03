@@ -13,7 +13,7 @@ Plain-English definitions for key terms in this project. Use these exact words i
   - *Not to confuse with*: `OnboardingStep.CONNECT`/`CONNECTED`, which are UI screens, not stored state.
 - **Connected**: Pairing confirmed by HangVidU. Stored as the `is_confirmed` pref; "confirmed" means the same thing.
 - **Pairing session**: Short-lived server session (`sessionId`) from `startNativePushPairing`, opened in HangVidU via `?pairRinger=<sessionId>`.
-- **Device credentials**: `deviceId` + `deviceSecret`, generated on the phone. The server only gets `deviceSecretHash`. Sent as `Authorization: Device <deviceId>.<deviceSecret>`.
+- **Device credentials**: `deviceId` + `deviceSecret`, generated on the phone. Pairing sends only `deviceSecretHash`; later calls send the secret itself as `Authorization: Device <deviceId>.<deviceSecret>`, which the server checks against the hash.
   - *Not to confuse with*: FCM token.
 - **Account label**: Display name of the paired HangVidU account, shown as "Connected as …".
 - **Disconnect**: User-triggered unpair: calls `removeNativePushToken`, then clears local state.
