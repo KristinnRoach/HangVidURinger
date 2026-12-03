@@ -36,4 +36,4 @@ The signed shareable APK is written to `app/build/outputs/apk/release/HangVidURi
 
 ## Distribution
 
-The signed release APK is shared as a file attachment in a HangVidU chat. Updates install in place and keep the pairing, as long as every shared build uses the same release keystore and a higher `versionCode`.
+The signed release APK is shared as a file attachment in a HangVidU chat. Updates install in place and keep the pairing, as long as every shared build uses the same release keystore. `versionCode` and the build-date part of `versionName` are stamped automatically at build time; bump `baseVersionName` in `app/build.gradle.kts` only for user-facing changes.
