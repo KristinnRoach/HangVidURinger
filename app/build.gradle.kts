@@ -81,6 +81,10 @@ android {
     }
 }
 
+base {
+    archivesName = "HangVidURinger-${android.defaultConfig.versionName}"
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)

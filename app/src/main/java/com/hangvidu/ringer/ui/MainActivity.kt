@@ -24,6 +24,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.hangvidu.ringer.BuildConfig
 import com.hangvidu.ringer.R
 import com.hangvidu.ringer.auth.FirebaseConfig
 import com.hangvidu.ringer.auth.SyncStatus
@@ -59,6 +60,7 @@ class MainActivity : AppCompatActivity() {
 
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        binding.versionText.text = "v${BuildConfig.VERSION_NAME}"
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.mainScrollView) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
