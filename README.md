@@ -1,12 +1,16 @@
 # HangVidU Ringer (Android)
 
-Makes [HangVidU](https://hangvidu.com) video calls ring an Android phone like a normal phone call.
+[![CI](https://github.com/KristinnRoach/HangVidURinger/actions/workflows/ci.yml/badge.svg)](https://github.com/KristinnRoach/HangVidURinger/actions/workflows/ci.yml)
+
+Makes [HangVidU](https://hangvidu.com) ([source](https://github.com/KristinnRoach/HangVidU)) video calls ring an Android phone like a normal phone call.
 
 HangVidU is a web app, so on its own an incoming call arrives as a browser push notification: one short sound that is easy to miss. Install the Ringer once and pair it with your HangVidU account. After that, HangVidU calls ring with the phone's own looping ringtone and vibration and show a full-screen Answer/Decline screen, even when the phone is locked. Answering opens the call in HangVidU.
 
 ## How it works
 
 Web Push cannot loop a native ringtone on Android, so HangVidU sends the Ringer high-priority data-only FCM pushes instead. Pairing is one-way: no passwords, Google Sign-In, App Check, or custom URL scheme bounce-back.
+
+Built with Kotlin, coroutines, Firebase Cloud Messaging, and OkHttp (Android 8+). Unit tests use JUnit and MockWebServer; CI runs tests, build, and lint.
 
 ## Features
 
