@@ -1,6 +1,6 @@
 # Working on HangVidU Ringer
 
-Small Android app that rings for HangVidU calls and hands off to HangVidU in the browser. Solo side project, maintained mostly by agents. Use the terms in [GLOSSARY.md](GLOSSARY.md).
+Small Android app that rings for HangVidU calls and hands off to HangVidU in the browser. Solo side project. Use the terms in [GLOSSARY.md](GLOSSARY.md).
 
 ## Layout
 
