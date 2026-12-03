@@ -33,3 +33,7 @@ Only Firebase Cloud Messaging (`app/google-services.json` from Firebase project 
    ```
 
 The signed shareable APK is written to `app/build/outputs/apk/release/HangVidURinger-<versionName>-release.apk`.
+
+## Distribution
+
+The signed release APK is shared as a file attachment in a HangVidU chat. Updates install in place and keep the pairing, as long as every shared build uses the same release keystore and a higher `versionCode`.
