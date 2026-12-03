@@ -1,12 +1,22 @@
 # HangVidU Ringer (Android)
 
-Minimal native Android companion ringer for [HangVidU](https://hangvidu.com).
+[![CI](https://github.com/KristinnRoach/HangVidURinger/actions/workflows/ci.yml/badge.svg)](https://github.com/KristinnRoach/HangVidURinger/actions/workflows/ci.yml)
 
-Web Push cannot reliably loop a native phone ringtone on Android. This app uses a 1-way pairing flow (no passwords, Google Sign-In, App Check, or custom URL scheme bounce-back), receives high-priority data-only FCM call pushes, rings with the phone's default looping ringtone and vibration (including on the lock screen), and opens HangVidU when you answer.
+Makes [HangVidU](https://hangvidu.com) ([source](https://github.com/KristinnRoach/HangVidU)) video calls ring an Android phone like a normal phone call.
+
+HangVidU is a web app, so on its own an incoming call arrives as a browser push notification: one short sound that is easy to miss. Install the Ringer once and pair it with your HangVidU account. After that, HangVidU calls ring with the phone's own looping ringtone and vibration and show a full-screen Answer/Decline screen, even when the phone is locked. Answering opens the call in HangVidU.
+
+<img src="docs/images/call-screen.png" alt="Incoming call screen with Decline and Answer buttons" width="240">
+
+## How it works
+
+Web Push cannot loop a native ringtone on Android, so HangVidU sends the Ringer high-priority data-only FCM pushes instead. Pairing is one-way: no passwords, Google Sign-In, App Check, or custom URL scheme bounce-back.
+
+Built with Kotlin, coroutines, Firebase Cloud Messaging, and OkHttp (Android 8+). Unit tests use JUnit and MockWebServer; CI runs tests, build, and lint.
 
 ## Features
 
-- **Permissions-first linear setup:** Guides granting Notifications, Ring on lock screen (`canUseFullScreenIntent`), and Background battery first so parents finish right inside HangVidU.
+- **Permissions-first linear setup:** Guides granting Notifications, Ring on lock screen (`canUseFullScreenIntent`), and Background battery, so pairing is the last step and finishes inside HangVidU.
 - **1-way web pairing:** Generates local device credentials (`deviceId`, `deviceSecret`), calls `startNativePushPairing`, and opens `https://hangvidu.com/?pairRinger=<sessionId>`. Tapping **Connect** in HangVidU finishes pairing without needing to return to the ringer app.
 - **Background token sync & disconnect:** Discovers confirmed status + `accountLabel` on reopen (`onResume`) and keeps FCM tokens synced on `onNewToken` using `Authorization: Device <deviceId>.<deviceSecret>`, automatically resets if revoked (`401`), and unregisters on Disconnect.
 - **Native ringing & lock-screen call UI:** `phoneCall` foreground service, `NotificationCompat.CallStyle.forIncomingCall` notification with full-screen intent, looping `TYPE_RINGTONE` audio + vibration, 40-second safety timeout, and full-screen Answer/Decline controls (`IncomingCallActivity`).
