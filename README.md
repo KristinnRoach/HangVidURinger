@@ -1,8 +1,12 @@
 # HangVidU Ringer (Android)
 
-Minimal native Android companion ringer for [HangVidU](https://hangvidu.com).
+Makes [HangVidU](https://hangvidu.com) video calls ring an Android phone like a normal phone call.
 
-Web Push cannot reliably loop a native phone ringtone on Android. This app uses a 1-way pairing flow (no passwords, Google Sign-In, App Check, or custom URL scheme bounce-back), receives high-priority data-only FCM call pushes, rings with the phone's default looping ringtone and vibration (including on the lock screen), and opens HangVidU when you answer.
+HangVidU is a web app, so on its own an incoming call arrives as a browser push notification: one short sound that is easy to miss. Install the Ringer once and pair it with your HangVidU account. After that, HangVidU calls ring with the phone's own looping ringtone and vibration and show a full-screen Answer/Decline screen, even when the phone is locked. Answering opens the call in HangVidU.
+
+## How it works
+
+Web Push cannot loop a native ringtone on Android, so HangVidU sends the Ringer high-priority data-only FCM pushes instead. Pairing is one-way: no passwords, Google Sign-In, App Check, or custom URL scheme bounce-back.
 
 ## Features
 

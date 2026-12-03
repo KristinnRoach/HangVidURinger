@@ -1,6 +1,6 @@
 # Working on HangVidU Ringer
 
-Small Android app that rings for HangVidU calls and hands off to HangVidU in the browser. Solo side project. Use the terms in [GLOSSARY.md](GLOSSARY.md).
+Android app that makes HangVidU (web video calls) ring the phone like a normal phone call, with a lock-screen Answer/Decline screen; answering opens the call in HangVidU. Solo side project. Use the terms in [GLOSSARY.md](GLOSSARY.md).
 
 ## Layout
 
