@@ -32,4 +32,4 @@ Only Firebase Cloud Messaging (`app/google-services.json` from Firebase project 
    ./gradlew testDebugUnitTest assembleRelease
    ```
 
-The signed shareable APK is written to `app/build/outputs/apk/release/app-release.apk`.
+The signed shareable APK is written to `app/build/outputs/apk/release/HangVidURinger-<versionName>-release.apk`.
