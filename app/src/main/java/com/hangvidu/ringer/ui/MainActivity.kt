@@ -18,6 +18,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
+import androidx.core.content.PackageManagerCompat
+import androidx.core.content.UnusedAppRestrictionsConstants
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
@@ -34,7 +37,6 @@ import com.hangvidu.ringer.call.ActiveCallState
 import com.hangvidu.ringer.call.IncomingCallService
 import com.hangvidu.ringer.databinding.ActivityMainBinding
 import com.hangvidu.ringer.model.CallPayload
-import com.hangvidu.ringer.model.PushMessageType
 import com.hangvidu.ringer.net.HangViduUrlBuilder
 import com.hangvidu.ringer.net.PushTokenApiResult
 import kotlinx.coroutines.launch
@@ -47,12 +49,18 @@ class MainActivity : AppCompatActivity() {
     private var plannedSteps: List<OnboardingStep> = emptyList()
     private var currentStep: OnboardingStep = OnboardingStep.CONNECT
     private var transientFeedback: Pair<String, Boolean>? = null
+    private var unusedAppPausingOn = false
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) {
         renderScreen()
     }
+
+    // Android's docs require startActivityForResult for this settings page; onResume refreshes the state.
+    private val unusedAppSettingsLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,6 +86,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         renderScreen()
+        refreshUnusedAppPausing()
 
         // Discover connected status (promoting pending -> connected) or refresh token on reopen.
         val status = TokenSyncManager.state.value.status
@@ -191,7 +200,7 @@ class MainActivity : AppCompatActivity() {
                 setBadge(R.drawable.ic_battery_bolt, R.color.brand_primary)
                 binding.stepTitleText.text = "Keep calls ringing on time"
                 binding.stepBodyText.text =
-                    "On the next popup, tap Allow when Android asks to \"Stop optimizing battery usage\". This uses almost no battery and prevents missed calls."
+                    "On the next popup, tap Allow. This uses almost no battery and prevents missed calls."
                 binding.primaryActionButton.text = "Continue"
                 binding.primaryActionButton.isEnabled = true
                 binding.secondaryActionButton.visibility = View.VISIBLE
@@ -278,19 +287,33 @@ class MainActivity : AppCompatActivity() {
             !perms.fullScreenIntentGranted ->
                 "Lock-screen alerts are turned off. Turn them on so incoming calls wake up your phone."
 
+            unusedAppPausingOn ->
+                "All set! This phone will ring when someone calls you on HangVidU.\n\n" +
+                    "Optional: if nobody calls for a few months, Android may pause this app. " +
+                    "To keep it ringing, tap below and turn off \"${unusedAppPausingSwitchLabel()}\"."
+
             else ->
                 "All set! This phone will ring when someone calls you on HangVidU."
         }
 
-        if (missingRequiredPerm) {
-            binding.primaryActionButton.text = "Fix Call Permission"
-            binding.primaryActionButton.isEnabled = true
-            binding.secondaryActionButton.visibility = View.VISIBLE
-            binding.secondaryActionButton.text = "Test ringtone"
-        } else {
-            binding.primaryActionButton.text = "Test Ringtone"
-            binding.primaryActionButton.isEnabled = true
-            binding.secondaryActionButton.visibility = View.GONE
+        binding.primaryActionButton.isEnabled = true
+        when {
+            missingRequiredPerm -> {
+                binding.primaryActionButton.text = "Fix Call Permission"
+                binding.secondaryActionButton.visibility = View.VISIBLE
+                binding.secondaryActionButton.text = "Test ringtone"
+            }
+
+            unusedAppPausingOn -> {
+                binding.primaryActionButton.text = "Test Ringtone"
+                binding.secondaryActionButton.visibility = View.VISIBLE
+                binding.secondaryActionButton.text = "Keep ringing after quiet months"
+            }
+
+            else -> {
+                binding.primaryActionButton.text = "Test Ringtone"
+                binding.secondaryActionButton.visibility = View.GONE
+            }
         }
 
         when {
@@ -342,10 +365,53 @@ class MainActivity : AppCompatActivity() {
                 renderScreen()
             }
 
-            OnboardingStep.CONNECTED -> showTestRingtoneOptions()
+            OnboardingStep.CONNECTED -> {
+                val perms = readPermissionSnapshot()
+                val missingRequiredPerm = !perms.notificationsGranted || !perms.fullScreenIntentGranted
+                if (!missingRequiredPerm && unusedAppPausingOn) {
+                    openUnusedAppPausingSettings()
+                } else {
+                    showTestRingtoneOptions()
+                }
+            }
+
             else -> Unit
         }
     }
+
+    // On Android 12+, Android pauses apps unused for months and a paused app gets no call pushes.
+    // On Android 11 and older it only removes runtime permissions, which the Ringer has none of there.
+    private fun refreshUnusedAppPausing() {
+        val status = PackageManagerCompat.getUnusedAppRestrictionsStatus(this)
+        status.addListener(
+            {
+                val isOn = runCatching { status.get() }.getOrNull() ==
+                    UnusedAppRestrictionsConstants.API_31
+                if (isOn != unusedAppPausingOn) {
+                    unusedAppPausingOn = isOn
+                    renderScreen()
+                }
+            },
+            ContextCompat.getMainExecutor(this),
+        )
+    }
+
+    private fun openUnusedAppPausingSettings() {
+        try {
+            unusedAppSettingsLauncher.launch(
+                IntentCompat.createManageUnusedAppRestrictionsIntent(this, packageName),
+            )
+        } catch (e: ActivityNotFoundException) {
+            showFeedback("Could not open settings on this phone.", isError = true)
+        }
+    }
+
+    private fun unusedAppPausingSwitchLabel(): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            "Pause app activity if unused"
+        } else {
+            "Remove permissions and free up space"
+        }
 
     private fun startOneWayPairing() {
         transientFeedback = null
@@ -523,23 +589,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun triggerLocalTestCall(launchActivityNow: Boolean) {
-        val samplePayload = CallPayload(
-            type = PushMessageType.INCOMING_CALL,
-            title = "Incoming call from HangVidU Test",
-            body = "Tap to answer",
-            roomId = "test-room-123",
-            callInviteId = "test-invite-456",
-            joinRoomId = "test-room-123",
-            callerId = "test-caller",
-            callerName = "HangVidU Test",
-            targetUserId = "",
-            notificationId = "local-test-${System.currentTimeMillis()}",
-            timestamp = System.currentTimeMillis().toString(),
-        )
         try {
             IncomingCallService.startRinging(
                 context = applicationContext,
-                payload = samplePayload,
+                payload = CallPayload.testCall(),
                 launchActivityNow = launchActivityNow,
             )
         } catch (e: Exception) {

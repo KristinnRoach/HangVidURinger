@@ -55,6 +55,10 @@ data class CallPayload(
             }
         }
 
+    /** A test call started on this phone; it must never reach HangVidU. */
+    val isTestCall: Boolean
+        get() = notificationId.startsWith(TEST_CALL_ID_PREFIX)
+
     fun matchesCall(other: CallPayload): Boolean {
         if (callInviteId != null && other.callInviteId != null) {
             return callInviteId == other.callInviteId
@@ -66,6 +70,22 @@ data class CallPayload(
     }
 
     companion object {
+        private const val TEST_CALL_ID_PREFIX = "local-test-"
+
+        fun testCall(nowMs: Long = System.currentTimeMillis()): CallPayload = CallPayload(
+            type = PushMessageType.INCOMING_CALL,
+            title = "Incoming call from HangVidU Test",
+            body = "Tap to answer",
+            roomId = "test-room-123",
+            callInviteId = "test-invite-456",
+            joinRoomId = "test-room-123",
+            callerId = "test-caller",
+            callerName = "HangVidU Test",
+            targetUserId = "",
+            notificationId = "$TEST_CALL_ID_PREFIX$nowMs",
+            timestamp = nowMs.toString(),
+        )
+
         private val TITLE_PREFIXES = listOf(
             "Incoming call from ",
             "Missed call from ",

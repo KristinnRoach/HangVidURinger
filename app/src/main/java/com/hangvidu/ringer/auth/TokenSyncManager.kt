@@ -280,7 +280,11 @@ object TokenSyncManager {
     /** Tells HangVidU this phone declined the call, so the caller stops ringing. */
     suspend fun declineCall(context: Context, payload: CallPayload) = withContext(Dispatchers.IO) {
         val stored = TokenSyncStore(context).read()
-        if (!stored.hasCredentials || payload.roomId.isBlank() || payload.callerId.isBlank()) {
+        if (payload.isTestCall ||
+            !stored.hasCredentials ||
+            payload.roomId.isBlank() ||
+            payload.callerId.isBlank()
+        ) {
             return@withContext
         }
         val result = apiClient.declineCall(

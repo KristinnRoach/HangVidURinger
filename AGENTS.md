@@ -16,6 +16,7 @@ Android app that makes HangVidU (web video calls) ring the phone like a normal p
 ## Commands
 
 - `./gradlew testDebugUnitTest assembleDebug lintDebug`: what CI runs. Lint fails only on errors.
+- `ANDROID_SERIAL=<emulator> ./gradlew connectedDebugAndroidTest`: smoke test that rings a test call. Run it on an emulator before merging changes to `call/`; it installs and then uninstalls a debug build, so never run it on a phone that has a paired release install.
 - `./gradlew assembleRelease`: signed APK; needs local `keystore.properties`.
 
 ## HangVidU contract
@@ -36,4 +37,4 @@ Renaming any of these needs a matching HangVidU change, and installed Ringer bui
 
 ## Validation
 
-Unit tests cover parsing, URLs, the API client, and onboarding logic. Ringing, lock-screen, and full-screen behaviour need a real device or emulator; say when a change wasn't checked on one.
+Unit tests cover parsing, URLs, the API client, and onboarding logic. The smoke test covers starting and stopping ringing. Lock-screen behaviour, setup screens, and Samsung battery behaviour still need a manual check on a device or emulator (Android 13 and the latest stable, plus a real Samsung when possible); say when a change wasn't checked on one.

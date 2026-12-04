@@ -50,6 +50,8 @@ android {
         versionCode = buildMinutesSince2025
         versionName = "$baseVersionName-$buildDate"
 
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
         buildConfigField("boolean", "HAS_GOOGLE_SERVICES", hasGoogleServicesJson.toString())
     }
 
@@ -112,7 +114,13 @@ dependencies {
 
     implementation(libs.okhttp)
     implementation(libs.gson)
+    // Type returned by PackageManagerCompat.getUnusedAppRestrictionsStatus.
+    implementation(libs.guava.listenablefuture)
 
     testImplementation(libs.junit)
     testImplementation(libs.okhttp.mockwebserver)
+
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.uiautomator)
 }
