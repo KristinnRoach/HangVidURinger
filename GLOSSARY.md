@@ -41,5 +41,5 @@ Plain-English definitions for key terms in this project. Use these exact words i
 - **Decline**: Stop ringing and call `declineNativeCall` so the caller stops ringing too.
 - **Test call**: A fake incoming call started on this phone (`CallPayload.testCall()`). It rings like a real call but never contacts HangVidU. The button is labelled "Test ringtone".
 - **App hibernation**: Android pausing an app that hasn't been used for a few months. A hibernated Ringer gets no call pushes and loses its permissions. The "All set" screen offers an optional button to turn this off.
-  - *Avoid*: sleeping apps, unused app restrictions (Android's API name)
+  - *Avoid*: sleeping apps, pause-if-unused, unused app restrictions (Android's API name)
 - **Ringer marker**: `ringer=1` on every URL the Ringer opens, so HangVidU on this phone skips its own call dialog, ringtone, and Web Push.

@@ -18,6 +18,7 @@ Android app that makes HangVidU (web video calls) ring the phone like a normal p
 - `./gradlew testDebugUnitTest assembleDebug lintDebug`: what CI runs. Lint fails only on errors.
 - `ANDROID_SERIAL=<emulator> ./gradlew connectedDebugAndroidTest`: smoke test that rings a test call. Run it on an emulator before merging changes to `call/`; it installs and then uninstalls a debug build, so never run it on a phone that has a paired release install.
 - `./gradlew assembleRelease`: signed APK; needs local `keystore.properties`.
+- Before sending a release APK, install it on a test phone from the Files app and wait for Play Protect's final verdict (it can appear minutes after install). Release builds of unchanged code were flagged as harmful on 2026-12-04, so use debug builds for experiments, not extra release builds.
 
 ## HangVidU contract
 
