@@ -112,6 +112,13 @@ class IncomingCallActivity : AppCompatActivity() {
             return
         }
 
+        // A test call has no real HangVidU call to open.
+        if (payload.isTestCall) {
+            Toast.makeText(this, "Test call works. Real calls open in HangVidU.", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+
         val acceptUrl = HangViduUrlBuilder.buildAcceptCallUrl(payload)
         val keyguardManager = getSystemService(KeyguardManager::class.java)
 

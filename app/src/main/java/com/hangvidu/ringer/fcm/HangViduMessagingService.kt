@@ -61,13 +61,31 @@ class HangViduMessagingService : FirebaseMessagingService() {
         when (payload.type) {
             PushMessageType.INCOMING_CALL -> {
                 Log.i(TAG, "Received incoming_call from ${payload.displayCallerName} (room=${payload.roomId})")
-                IncomingCallService.startRinging(applicationContext, payload)
+                try {
+                    IncomingCallService.startRinging(applicationContext, payload)
+                } catch (e: Exception) {
+                    // Android can refuse to start the ringing service from the background
+                    // (ForegroundServiceStartNotAllowedException); still tell the user someone is calling.
+                    Log.e(TAG, "Could not start ringing; showing a plain call notification", e)
+                    postCallNotification(
+                        payload = payload,
+                        text = "Tap to answer",
+                        url = HangViduUrlBuilder.buildAcceptCallUrl(payload),
+                        category = NotificationCompat.CATEGORY_CALL,
+                        timeoutMs = IncomingCallService.RING_TIMEOUT_MS,
+                    )
+                }
             }
 
             PushMessageType.MISSED_CALL -> {
                 Log.i(TAG, "Received missed_call from ${payload.displayCallerName} (room=${payload.roomId})")
                 IncomingCallService.stopRinging(applicationContext, matchingCall = payload)
-                postMissedCallNotification(payload)
+                postCallNotification(
+                    payload = payload,
+                    text = payload.notificationBody,
+                    url = HangViduUrlBuilder.buildMissedCallUrl(payload),
+                    category = NotificationCompat.CATEGORY_MISSED_CALL,
+                )
             }
 
             PushMessageType.STOP_RINGING -> {
@@ -77,7 +95,13 @@ class HangViduMessagingService : FirebaseMessagingService() {
         }
     }
 
-    private fun postMissedCallNotification(payload: CallPayload) {
+    private fun postCallNotification(
+        payload: CallPayload,
+        text: String,
+        url: String,
+        category: String,
+        timeoutMs: Long? = null,
+    ) {
         CallNotificationChannels.ensureCreated(applicationContext)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -86,11 +110,10 @@ class HangViduMessagingService : FirebaseMessagingService() {
                 Manifest.permission.POST_NOTIFICATIONS,
             ) != PackageManager.PERMISSION_GRANTED
         ) {
-            Log.w(TAG, "POST_NOTIFICATIONS not granted; cannot show missed call notification")
+            Log.w(TAG, "POST_NOTIFICATIONS not granted; cannot show call notification")
             return
         }
 
-        val url = HangViduUrlBuilder.buildMissedCallUrl(payload)
         val openIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -108,11 +131,12 @@ class HangViduMessagingService : FirebaseMessagingService() {
         )
             .setSmallIcon(R.drawable.ic_call_missed)
             .setContentTitle(payload.notificationTitle)
-            .setContentText(payload.notificationBody)
-            .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
+            .setContentText(text)
+            .setCategory(category)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .setContentIntent(contentPendingIntent)
+            .apply { timeoutMs?.let { setTimeoutAfter(it) } }
             .build()
 
         NotificationManagerCompat.from(applicationContext).notify(notifId, notification)
