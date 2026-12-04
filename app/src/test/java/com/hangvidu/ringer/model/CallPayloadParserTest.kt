@@ -125,4 +125,14 @@ class CallPayloadParserTest {
         assertFalse(active.matchesCall(otherRoomNoInvite))
         assertFalse(active.matchesCall(uncorrelated))
     }
+
+    @Test
+    fun onlyLocalTestCallsAreTestCalls() {
+        assertTrue(CallPayload.testCall().isTestCall)
+
+        val pushed = CallPayloadParser.parse(
+            mapOf("type" to "incoming_call", "roomId" to "room-1", "notificationId" to "notif-1"),
+        )
+        assertFalse(pushed!!.isTestCall)
+    }
 }

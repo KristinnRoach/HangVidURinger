@@ -39,4 +39,7 @@ Plain-English definitions for key terms in this project. Use these exact words i
 - **Answer**: Stop ringing and open HangVidU's answer URL. The URL param is `accept=1`; use "answer" everywhere else.
   - *Avoid*: accept (outside the URL param)
 - **Decline**: Stop ringing and call `declineNativeCall` so the caller stops ringing too.
+- **Test call**: A fake incoming call started on this phone (`CallPayload.testCall()`). It rings like a real call but never contacts HangVidU. The button is labelled "Test ringtone".
+- **App hibernation**: Android pausing an app that hasn't been used for a few months. A hibernated Ringer gets no call pushes and loses its permissions. The "All set" screen offers an optional button to turn this off.
+  - *Avoid*: sleeping apps, unused app restrictions (Android's API name)
 - **Ringer marker**: `ringer=1` on every URL the Ringer opens, so HangVidU on this phone skips its own call dialog, ringtone, and Web Push.
