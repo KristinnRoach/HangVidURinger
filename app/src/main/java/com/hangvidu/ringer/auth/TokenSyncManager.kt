@@ -206,6 +206,7 @@ object TokenSyncManager {
                         accountLabel = resolvedLabel,
                         syncedAtMs = now,
                     )
+                    CheckInWorker.clearWarning(context)
                     _state.value = TokenSyncState(
                         status = SyncStatus.CONNECTED,
                         isConnected = true,
