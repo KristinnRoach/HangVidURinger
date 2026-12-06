@@ -14,12 +14,13 @@ object CheckInDecision {
         val status = result.httpStatus
         val transient = status == null || status == 408 || status == 429 || status >= 500
         return when {
-            // Revoked; a pending pairing that gets 401 just isn't confirmed yet.
+            // Only confirmed revocation (401) on a connected phone clears credentials and
+            // offers a Reconnect flow when the user taps the notification.
             status == 401 -> if (wasConnected) CheckInAction.WARN else CheckInAction.NOTHING
             transient && attempt + 1 < MAX_ATTEMPTS -> CheckInAction.RETRY
-            // No HTTP answer: the phone's network, not HangVidU. Try again tomorrow.
-            status == null -> CheckInAction.NOTHING
-            else -> CheckInAction.WARN
+            // Transient outages or non-401 errors keep the phone paired; try again tomorrow
+            // instead of sending the user to look for a Reconnect button that isn't there.
+            else -> CheckInAction.NOTHING
         }
     }
 }

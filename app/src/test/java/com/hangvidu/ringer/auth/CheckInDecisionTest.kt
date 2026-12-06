@@ -26,14 +26,22 @@ class CheckInDecisionTest {
     }
 
     @Test
-    fun unconfirmedPendingPairingDoesNothing() {
+    fun unconfirmedPendingPairingNeverWarns() {
         assertEquals(NOTHING, decide(401, wasConnected = false))
+        assertEquals(NOTHING, decide(400, wasConnected = false))
+        assertEquals(NOTHING, decide(404, wasConnected = false))
+        assertEquals(NOTHING, decide(503, wasConnected = false, attempt = lastAttempt))
+        assertEquals(RETRY, decide(503, wasConnected = false, attempt = 0))
     }
 
     @Test
-    fun permanentHttpErrorsWarnRightAway() {
-        assertEquals(WARN, decide(404))
-        assertEquals(WARN, decide(400, wasConnected = false))
+    fun nonRevocationErrorsDoNotWarn() {
+        assertEquals(NOTHING, decide(404))
+        assertEquals(NOTHING, decide(400))
+        assertEquals(NOTHING, decide(503, attempt = lastAttempt))
+        assertEquals(NOTHING, decide(429, attempt = lastAttempt))
+        assertEquals(NOTHING, decide(408, attempt = lastAttempt))
+        assertEquals(NOTHING, decide(null, attempt = lastAttempt))
     }
 
     @Test
@@ -41,15 +49,5 @@ class CheckInDecisionTest {
         for (status in listOf(null, 408, 429, 500, 503)) {
             assertEquals("status $status", RETRY, decide(status, attempt = lastAttempt - 1))
         }
-    }
-
-    @Test
-    fun serverErrorsWarnAfterRetriesRunOut() {
-        assertEquals(WARN, decide(503, attempt = lastAttempt))
-    }
-
-    @Test
-    fun networkErrorsGiveUpQuietlyAfterRetriesRunOut() {
-        assertEquals(NOTHING, decide(null, attempt = lastAttempt))
     }
 }

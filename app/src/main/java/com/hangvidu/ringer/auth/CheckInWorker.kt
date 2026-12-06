@@ -1,6 +1,7 @@
 package com.hangvidu.ringer.auth
 
 import android.Manifest
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -29,6 +30,7 @@ import java.util.concurrent.TimeUnit
 class CheckInWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         if (!FirebaseConfig.isConfigured(applicationContext)) return Result.success()
+        val epoch = currentWarningEpoch()
         val stored = TokenSyncStore(applicationContext).read()
         if (!stored.hasCredentials) return Result.success()
 
@@ -36,7 +38,7 @@ class CheckInWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         return when (CheckInDecision.decide(result, stored.isConnected, runAttemptCount)) {
             CheckInAction.RETRY -> Result.retry()
             CheckInAction.WARN -> {
-                postWarning(applicationContext)
+                postWarning(applicationContext, epoch)
                 Result.success()
             }
             CheckInAction.OK, CheckInAction.NOTHING -> Result.success()
@@ -48,6 +50,9 @@ class CheckInWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         private const val NOTIFICATION_ID = 1002
         private const val PREFS_NAME = "hangvidu_ringer_check_in"
         private const val KEY_WARNING_POSTED = "warning_posted"
+
+        private val warningLock = Any()
+        private var warningEpoch = 0L
 
         fun schedule(context: Context) {
             val request = PeriodicWorkRequestBuilder<CheckInWorker>(1, TimeUnit.DAYS)
@@ -61,38 +66,52 @@ class CheckInWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
         }
 
+        fun currentWarningEpoch(): Long = synchronized(warningLock) { warningEpoch }
+
         /** Posts the "stopped working" notification once per breakage. */
-        private fun postWarning(context: Context) {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            if (prefs.getBoolean(KEY_WARNING_POSTED, false)) return
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-                PackageManager.PERMISSION_GRANTED
-            ) {
-                return
+        fun postWarning(context: Context, expectedEpoch: Long) {
+            synchronized(warningLock) {
+                // Skip if a sync succeeded, pairing restarted, or the user disconnected in the meantime.
+                if (warningEpoch != expectedEpoch) return
+                val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                if (prefs.getBoolean(KEY_WARNING_POSTED, false)) return
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    return
+                }
+                val manager = NotificationManagerCompat.from(context)
+                if (!manager.areNotificationsEnabled()) return
+                CallNotificationChannels.ensureCreated(context)
+                val channel = context.getSystemService(NotificationManager::class.java)
+                    ?.getNotificationChannel(CallNotificationChannels.CHANNEL_MISSED_CALL)
+                if (channel?.importance == NotificationManager.IMPORTANCE_NONE) return
+                val openApp = PendingIntent.getActivity(
+                    context,
+                    NOTIFICATION_ID,
+                    Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                val notification = NotificationCompat.Builder(context, CallNotificationChannels.CHANNEL_MISSED_CALL)
+                    .setSmallIcon(R.drawable.ic_call_missed)
+                    .setContentTitle("HangVidU Ringer stopped working")
+                    .setContentText("Open the app to reconnect.")
+                    .setAutoCancel(true)
+                    .setContentIntent(openApp)
+                    .build()
+                manager.notify(NOTIFICATION_ID, notification)
+                prefs.edit().putBoolean(KEY_WARNING_POSTED, true).apply()
             }
-            CallNotificationChannels.ensureCreated(context)
-            val openApp = PendingIntent.getActivity(
-                context,
-                NOTIFICATION_ID,
-                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            val notification = NotificationCompat.Builder(context, CallNotificationChannels.CHANNEL_MISSED_CALL)
-                .setSmallIcon(R.drawable.ic_call_missed)
-                .setContentTitle("HangVidU Ringer stopped working")
-                .setContentText("Open the app to reconnect.")
-                .setAutoCancel(true)
-                .setContentIntent(openApp)
-                .build()
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
-            prefs.edit().putBoolean(KEY_WARNING_POSTED, true).apply()
         }
 
         fun clearWarning(context: Context) {
-            NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit().remove(KEY_WARNING_POSTED).apply()
+            synchronized(warningLock) {
+                warningEpoch++
+                NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
+                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit().remove(KEY_WARNING_POSTED).apply()
+            }
         }
     }
 }

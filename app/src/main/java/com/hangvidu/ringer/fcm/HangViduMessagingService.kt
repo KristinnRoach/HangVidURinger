@@ -13,14 +13,17 @@ import androidx.core.content.ContextCompat
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.hangvidu.ringer.R
+import com.hangvidu.ringer.auth.CheckInWorker
 import com.hangvidu.ringer.auth.FirebaseConfig
 import com.hangvidu.ringer.auth.TokenSyncManager
+import com.hangvidu.ringer.auth.TokenSyncStore
 import com.hangvidu.ringer.call.CallNotificationChannels
 import com.hangvidu.ringer.call.IncomingCallService
 import com.hangvidu.ringer.model.CallPayload
 import com.hangvidu.ringer.model.CallPayloadParser
 import com.hangvidu.ringer.model.PushMessageType
 import com.hangvidu.ringer.net.HangViduUrlBuilder
+import com.hangvidu.ringer.net.PushTokenApiResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -36,10 +39,15 @@ class HangViduMessagingService : FirebaseMessagingService() {
         if (!TokenSyncManager.hasCredentials(applicationContext)) return
 
         serviceScope.launch {
-            TokenSyncManager.syncCurrentToken(
+            val epoch = CheckInWorker.currentWarningEpoch()
+            val wasConnected = TokenSyncStore(applicationContext).read().isConnected
+            val result = TokenSyncManager.syncCurrentToken(
                 context = applicationContext,
                 explicitFcmToken = token,
             )
+            if (wasConnected && result is PushTokenApiResult.Error && result.httpStatus == 401) {
+                CheckInWorker.postWarning(applicationContext, epoch)
+            }
         }
     }
 
