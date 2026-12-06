@@ -20,6 +20,7 @@ Android app that makes HangVidU (web video calls) ring the phone like a normal p
 - `./gradlew assembleRelease`: signed APK; needs local `keystore.properties`.
 - Install test builds on phones with `adb install` or Gradle's install task only. On 2026-12-04 Play Protect flagged every APK carrying the then-current Firebase API key as harmful, likely after many sideloaded builds and "Scan app" uploads; a new key fixed it.
 - Before sending a release APK, open that exact file on a test phone the way users do (download, then Open), tap "Scan app" if asked, and wait for Play Protect's final verdict (it can appear minutes after install). Send that same file, not a rebuild.
+- If Play Protect flags a build, scan a few debug builds that each differ by one thing, starting with the embedded config (`google-services.json`) before code changes. Each scan uploads the APK, so keep it to as few builds as possible.
 
 ## HangVidU contract
 

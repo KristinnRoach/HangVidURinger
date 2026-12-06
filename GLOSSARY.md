@@ -43,3 +43,9 @@ Plain-English definitions for key terms in this project. Use these exact words i
 - **App hibernation**: Android pausing an app that hasn't been used for a few months. A hibernated Ringer gets no call pushes and loses its permissions. The "All set" screen offers an optional button to turn this off.
   - *Avoid*: sleeping apps, pause-if-unused, unused app restrictions (Android's API name)
 - **Ringer marker**: `ringer=1` on every URL the Ringer opens, so HangVidU on this phone skips its own call dialog, ringtone, and Web Push.
+
+## Build and release
+
+- **Signing key**: The release keystore certificate that signs the APK. Android only installs an update over an app with the same signing key. Never change it.
+- **Firebase API key**: The `current_key` in `app/google-services.json`, built into every APK. Lets the app reach Firebase push services; it is not a secret. Play Protect flagged the old one on 2026-12-04.
+  - *Not to confuse with*: signing key, device credentials.
