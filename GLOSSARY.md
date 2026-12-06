@@ -26,6 +26,7 @@ Plain-English definitions for key terms in this project. Use these exact words i
 - **Token ID**: Server-side ID of the stored FCM token record (`tokenId`). Not the FCM token itself.
 - **Token sync**: Sending the current FCM token to HangVidU (`registerNativePushToken`). Also how a pending pairing learns it is connected.
   - Note: `TokenSyncManager`/`TokenSyncStore` own all pairing state, not just token sync.
+- **Daily check-in**: A token sync run once a day in the background (`CheckInWorker`). If HangVidU no longer accepts the phone, it posts one "stopped working" notification until a sync succeeds again.
 - **Call push**: A data-only FCM message about a call. Parsed into a **call payload** (`CallPayload`).
 - **Push message type**: `incoming_call`, `missed_call`, or `stop_ringing`. The wire values `call_answered` and `call_declined` both map to `stop_ringing`.
 

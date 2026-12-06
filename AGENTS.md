@@ -6,7 +6,7 @@ Android app that makes HangVidU (web video calls) ring the phone like a normal p
 
 `app/src/main/java/com/hangvidu/ringer/`:
 
-- `auth/`: pairing state, device credentials, token sync
+- `auth/`: pairing state, device credentials, token sync, daily check-in
 - `call/`: ringing, call notification, full-screen call screen
 - `fcm/`: push entry point
 - `model/`: call payload parsing

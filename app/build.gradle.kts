@@ -21,7 +21,7 @@ if (hasGoogleServicesJson) {
 // Version is stamped at build time so every new build installs as an update and
 // shows a different label. Bump baseVersionName only for user-facing changes.
 // Note: enabling Gradle's configuration cache would freeze these values.
-val baseVersionName = "0.5.3"
+val baseVersionName = "0.5.4"
 val buildTime: Instant = Instant.now()
 val buildMinutesSince2025 = ((buildTime.epochSecond - 1_735_689_600L) / 60).toInt()
 val buildDate: String = DateTimeFormatter.ofPattern("yyyyMMdd").withZone(ZoneOffset.UTC).format(buildTime)
@@ -116,6 +116,7 @@ dependencies {
     implementation(libs.gson)
     // Type returned by PackageManagerCompat.getUnusedAppRestrictionsStatus.
     implementation(libs.guava.listenablefuture)
+    implementation(libs.androidx.work.runtime)
 
     testImplementation(libs.junit)
     testImplementation(libs.okhttp.mockwebserver)

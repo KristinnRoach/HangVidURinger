@@ -105,6 +105,7 @@ object TokenSyncManager {
                         deviceSecret = deviceSecret,
                         fcmToken = fcmToken,
                     )
+                    CheckInWorker.clearWarning(context)
                     _state.value = TokenSyncState(
                         status = SyncStatus.UNPAIRED,
                         isConnected = false,
@@ -198,6 +199,10 @@ object TokenSyncManager {
                 )
             ) {
                 is PushTokenApiResult.RegisterSuccess -> {
+                    if (store.read().deviceId != deviceId) {
+                        Log.i(TAG, "Ignoring stale token sync success for replaced device $deviceId")
+                        return@withContext result
+                    }
                     val now = System.currentTimeMillis()
                     val resolvedLabel = result.accountLabel ?: stored.accountLabel
                     store.saveConnectedSync(
@@ -206,6 +211,7 @@ object TokenSyncManager {
                         accountLabel = resolvedLabel,
                         syncedAtMs = now,
                     )
+                    CheckInWorker.clearWarning(context)
                     _state.value = TokenSyncState(
                         status = SyncStatus.CONNECTED,
                         isConnected = true,
@@ -217,6 +223,10 @@ object TokenSyncManager {
                 }
 
                 is PushTokenApiResult.Error -> {
+                    if (store.read().deviceId != deviceId) {
+                        Log.i(TAG, "Ignoring stale token sync error for replaced device $deviceId")
+                        return@withContext result
+                    }
                     if (result.httpStatus == 401) {
                         if (wasConnected) {
                             Log.w(TAG, "Connected device credential revoked (401); clearing local state")
@@ -262,15 +272,17 @@ object TokenSyncManager {
             throw e
         } catch (e: Exception) {
             val message = e.message ?: "Could not refresh connection."
-            if (wasConnected) {
-                store.saveError(explicitFcmToken, message)
-                _state.value = _state.value.copy(
-                    status = SyncStatus.ERROR,
-                    isConnected = true,
-                    errorMessage = message,
-                )
-            } else {
-                _state.value = TokenSyncState(status = SyncStatus.UNPAIRED, isConnected = false)
+            if (store.read().deviceId == deviceId) {
+                if (wasConnected) {
+                    store.saveError(explicitFcmToken, message)
+                    _state.value = _state.value.copy(
+                        status = SyncStatus.ERROR,
+                        isConnected = true,
+                        errorMessage = message,
+                    )
+                } else {
+                    _state.value = TokenSyncState(status = SyncStatus.UNPAIRED, isConnected = false)
+                }
             }
             Log.w(TAG, "Token sync threw exception", e)
             PushTokenApiResult.Error(message)
@@ -325,6 +337,7 @@ object TokenSyncManager {
         }
 
         store.clear()
+        CheckInWorker.clearWarning(context)
         _state.value = TokenSyncState(status = SyncStatus.UNPAIRED, isConnected = false)
         warning
     }
