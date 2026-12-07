@@ -31,6 +31,8 @@ Endpoints, push `type` values and data keys, URL params, and the `Device` auth h
 
 Renaming any of these needs a matching HangVidU change, and installed Ringer builds keep using the old names.
 
+HangVidU pins them in `backend/firebase/tests/ringer-contract.test.js` and `src/push/ringer-links.test.ts`. When the Ringer starts sending or reading something new from HangVidU, add it there too.
+
 ## Constraints
 
 - Never change the release keystore, `applicationId`, or SharedPreferences name/keys without a migration. In-place updates and existing pairings depend on them.
