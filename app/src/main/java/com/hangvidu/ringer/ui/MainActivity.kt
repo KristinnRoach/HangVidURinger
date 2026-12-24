@@ -299,7 +299,11 @@ class MainActivity : AppCompatActivity() {
         binding.primaryActionButton.isEnabled = true
         when {
             missingRequiredPerm -> {
-                binding.primaryActionButton.text = "Fix Call Permission"
+                binding.primaryActionButton.text = if (!perms.notificationsGranted) {
+                    "Allow notifications"
+                } else {
+                    "Turn on lock-screen alerts"
+                }
                 binding.secondaryActionButton.visibility = View.VISIBLE
                 binding.secondaryActionButton.text = "Test ringtone"
             }
