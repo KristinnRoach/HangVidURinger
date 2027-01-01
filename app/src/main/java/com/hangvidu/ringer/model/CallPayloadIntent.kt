@@ -14,6 +14,7 @@ object CallPayloadIntent {
     private const val EXTRA_TARGET_USER_ID = "com.hangvidu.ringer.extra.TARGET_USER_ID"
     private const val EXTRA_NOTIFICATION_ID = "com.hangvidu.ringer.extra.NOTIFICATION_ID"
     private const val EXTRA_TIMESTAMP = "com.hangvidu.ringer.extra.TIMESTAMP"
+    private const val EXTRA_AUDIO_ONLY = "com.hangvidu.ringer.extra.AUDIO_ONLY"
 
     fun writeToIntent(intent: Intent, payload: CallPayload): Intent = intent.apply {
         putExtra(EXTRA_TYPE, payload.type.wireValue)
@@ -27,6 +28,7 @@ object CallPayloadIntent {
         putExtra(EXTRA_TARGET_USER_ID, payload.targetUserId)
         putExtra(EXTRA_NOTIFICATION_ID, payload.notificationId)
         putExtra(EXTRA_TIMESTAMP, payload.timestamp)
+        putExtra(EXTRA_AUDIO_ONLY, payload.audioOnly)
     }
 
     fun readFromIntent(intent: Intent?): CallPayload? {
@@ -44,6 +46,7 @@ object CallPayloadIntent {
             targetUserId = intent.getStringExtra(EXTRA_TARGET_USER_ID).orEmpty(),
             notificationId = intent.getStringExtra(EXTRA_NOTIFICATION_ID).orEmpty(),
             timestamp = intent.getStringExtra(EXTRA_TIMESTAMP).orEmpty(),
+            audioOnly = intent.getBooleanExtra(EXTRA_AUDIO_ONLY, false),
         )
     }
 }
