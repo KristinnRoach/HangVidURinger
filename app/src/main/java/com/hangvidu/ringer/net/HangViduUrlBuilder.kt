@@ -26,6 +26,9 @@ object HangViduUrlBuilder {
         addIfNotBlank(params, "callerId", payload.callerId)
         addIfNotBlank(params, "callerName", payload.callerName)
         addIfNotBlank(params, "timestamp", payload.timestamp)
+        if (payload.audioOnly) {
+            params += "audioOnly" to "1"
+        }
         params += "accept" to "1"
         params += RINGER_MARKER
         return buildUrl(params)

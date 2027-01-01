@@ -31,6 +31,7 @@ data class CallPayload(
     val targetUserId: String,
     val notificationId: String,
     val timestamp: String,
+    val audioOnly: Boolean = false,
 ) {
     val displayCallerName: String
         get() = callerName.trim().ifEmpty {
@@ -119,6 +120,7 @@ object CallPayloadParser {
             targetUserId = data["targetUserId"].orEmpty().trim(),
             notificationId = data["notificationId"].orEmpty().trim(),
             timestamp = data["timestamp"].orEmpty().trim(),
+            audioOnly = data["audioOnly"]?.trim().equals("true", ignoreCase = true),
         )
     }
 }

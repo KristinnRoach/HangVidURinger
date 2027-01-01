@@ -72,6 +72,40 @@ class HangViduUrlBuilderTest {
     }
 
     @Test
+    fun appendsAudioOnlyParamToAcceptCallUrlWhenAudioOnlyIsTrue() {
+        val payload = CallPayload(
+            type = PushMessageType.INCOMING_CALL,
+            title = "Incoming call from Alice",
+            body = "Tap to answer",
+            roomId = "room-42",
+            callInviteId = "invite-99",
+            joinRoomId = "join-42",
+            callerId = "uid-alice",
+            callerName = "Alice",
+            targetUserId = "uid-bob",
+            notificationId = "notif-1",
+            timestamp = "1733090000000",
+            audioOnly = true,
+        )
+
+        val url = HangViduUrlBuilder.buildAcceptCallUrl(payload)
+
+        assertEquals(
+            "https://hangvidu.com/?call=1" +
+                "&conversationId=room-42" +
+                "&callInviteId=invite-99" +
+                "&joinRoomId=join-42" +
+                "&callerId=uid-alice" +
+                "&callerName=Alice" +
+                "&timestamp=1733090000000" +
+                "&audioOnly=1" +
+                "&accept=1" +
+                "&ringer=1",
+            url,
+        )
+    }
+
+    @Test
     fun buildsMissedCallUrlWithRoomIdFirst() {
         val payload = CallPayload(
             type = PushMessageType.MISSED_CALL,

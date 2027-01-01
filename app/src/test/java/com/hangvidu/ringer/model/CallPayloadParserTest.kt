@@ -41,6 +41,7 @@ class CallPayloadParserTest {
         assertEquals("notif-123", payload.notificationId)
         assertEquals("1733090000000", payload.timestamp)
         assertEquals("Alice", payload.displayCallerName)
+        assertFalse(payload.audioOnly)
     }
 
     @Test
@@ -134,5 +135,27 @@ class CallPayloadParserTest {
             mapOf("type" to "incoming_call", "roomId" to "room-1", "notificationId" to "notif-1"),
         )
         assertFalse(pushed!!.isTestCall)
+    }
+
+    @Test
+    fun parsesOptionalAudioOnlyFlag() {
+        for (truthy in listOf("true", " true ", "TRUE")) {
+            val payload = CallPayloadParser.parse(
+                mapOf("type" to "incoming_call", "roomId" to "room-1", "audioOnly" to truthy),
+            )!!
+            assertTrue("Expected audioOnly=$truthy to parse as true", payload.audioOnly)
+        }
+
+        for (falsy in listOf("false", "", "   ", "1")) {
+            val payload = CallPayloadParser.parse(
+                mapOf("type" to "incoming_call", "roomId" to "room-1", "audioOnly" to falsy),
+            )!!
+            assertFalse("Expected audioOnly=$falsy to parse as false", payload.audioOnly)
+        }
+
+        val omitted = CallPayloadParser.parse(
+            mapOf("type" to "incoming_call", "roomId" to "room-1"),
+        )!!
+        assertFalse(omitted.audioOnly)
     }
 }
